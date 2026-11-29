@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.36.2](https://github.com/IamMrCupp/benchhud/compare/v0.36.1...v0.36.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **output:** log a frozen feed as it starts, not only when frames come back ([70a8b94](https://github.com/IamMrCupp/benchhud/commit/70a8b94237aa645a9e4c0a7eb52afc6c032d015c))
+* **output:** say frames are back only after a freeze line, and test the slow open through the render ([f0b9774](https://github.com/IamMrCupp/benchhud/commit/f0b977498a260bf5e3a04a8d2acf13c7ba914ff9))
+
 ## [0.36.1](https://github.com/IamMrCupp/benchhud/compare/v0.36.0...v0.36.1) (2026-11-28)
 
 
