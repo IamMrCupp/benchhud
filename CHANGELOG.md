@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/IamMrCupp/benchhud/compare/v0.36.2...v0.37.0) (2026-12-05)
+
+
+### Features
+
+* **launcher:** find and open burnwright from the Tools pane ([ecc5c8b](https://github.com/IamMrCupp/benchhud/commit/ecc5c8bcd7c546de6a134bdda3e4bee553443d90))
+
 ## [0.36.2](https://github.com/IamMrCupp/benchhud/compare/v0.36.1...v0.36.2) (2026-11-29)
 
 
