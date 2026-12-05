@@ -13,6 +13,7 @@ from benchhud.launcher.catalog import (
     WINDOWS,
     KnownTool,
     _find_windows_install,
+    _windows_program_files_roots,
     categories,
     detect_tool,
     detect_tools,
@@ -215,7 +216,7 @@ def test_burnwright_is_a_programmer_on_every_platform() -> None:
 
 
 def test_burnwright_found_on_path_on_linux() -> None:
-    """The .deb and AppImage installs put ``burnwright`` on PATH."""
+    """The .deb puts ``burnwright`` on PATH. (An AppImage is found only if renamed onto PATH.)"""
     result = detect_tool(
         _burnwright(), which=_which({"burnwright": "/usr/bin/burnwright"}), platform=LINUX
     )
@@ -271,16 +272,28 @@ def test_windows_finder_prefers_program_files_to_local_app_data(tmp_path, monkey
     assert found == str(pf / "burnwright" / "burnwright.exe")
 
 
-def test_windows_finder_without_local_app_data(tmp_path, monkeypatch) -> None:
-    """No LOCALAPPDATA set: only Program Files is searched, and nothing breaks."""
+def test_windows_roots_without_local_app_data(tmp_path, monkeypatch) -> None:
+    """No LOCALAPPDATA set: only Program Files is searched."""
     pf = tmp_path / "Program Files"
-    pf.mkdir()
     monkeypatch.setenv("ProgramFiles", str(pf))
     monkeypatch.delenv("ProgramW6432", raising=False)
     monkeypatch.delenv("ProgramFiles(x86)", raising=False)
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
 
-    assert _find_windows_install(("burnwright", "burnwright.exe")) is None
+    assert _windows_program_files_roots() == [str(pf)]
+
+
+def test_windows_roots_keep_program_files_defaults_beside_local_app_data(monkeypatch) -> None:
+    """LOCALAPPDATA set but no Program Files variables: the defaults still come first."""
+    for env in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\bench\AppData\Local")
+
+    assert _windows_program_files_roots() == [
+        r"C:\Program Files",
+        r"C:\Program Files (x86)",
+        r"C:\Users\bench\AppData\Local",
+    ]
 
 
 def test_minipro_offers_burnwright_as_a_gui() -> None:
