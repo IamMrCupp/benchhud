@@ -198,3 +198,98 @@ def test_categories_are_deduped_in_order() -> None:
     result = categories(KNOWN_TOOLS)
     assert "Boardview" in result
     assert len(result) == len(set(result))
+
+
+# --- burnwright (#572) ------------------------------------------------------
+
+
+def _burnwright() -> KnownTool:
+    return next(t for t in KNOWN_TOOLS if t.name == "burnwright")
+
+
+def test_burnwright_is_a_programmer_on_every_platform() -> None:
+    tool = _burnwright()
+    assert tool.category == "Programmer"
+    assert set(tool.platforms) == {LINUX, MACOS, WINDOWS}
+    assert not tool.terminal  # a window of its own, not a terminal tool
+
+
+def test_burnwright_found_on_path_on_linux() -> None:
+    """The .deb and AppImage installs put ``burnwright`` on PATH."""
+    result = detect_tool(
+        _burnwright(), which=_which({"burnwright": "/usr/bin/burnwright"}), platform=LINUX
+    )
+    assert result.command == "burnwright"
+    assert result.path == "/usr/bin/burnwright"
+
+
+def test_burnwright_found_as_an_app_on_macos() -> None:
+    asked: list[str] = []
+    result = detect_tool(
+        _burnwright(),
+        which=_which({}),
+        macos_app_finder=lambda app: asked.append(app) or f"/Applications/{app}.app",
+        platform=MACOS,
+    )
+    assert asked == ["burnwright"]
+    assert result.command == 'open -a "burnwright"'
+    assert result.path == "/Applications/burnwright.app"
+
+
+def test_burnwright_found_in_its_per_user_install_on_windows(tmp_path, monkeypatch) -> None:
+    """Tauri's NSIS installer defaults to %LOCALAPPDATA%\\burnwright, not Program Files."""
+    pf = tmp_path / "Program Files"
+    pf.mkdir()
+    local = tmp_path / "AppData" / "Local"
+    (local / "burnwright").mkdir(parents=True)
+    exe = local / "burnwright" / "burnwright.exe"
+    exe.write_text("")
+    monkeypatch.setenv("ProgramFiles", str(pf))
+    monkeypatch.delenv("ProgramW6432", raising=False)
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+
+    result = detect_tool(_burnwright(), which=_which({}), platform=WINDOWS)
+    assert result.found
+    assert result.path == str(exe)
+    assert result.command == f'"{exe}"'
+
+
+def test_windows_finder_prefers_program_files_to_local_app_data(tmp_path, monkeypatch) -> None:
+    """A machine-wide install wins over a per-user one of the same tool."""
+    pf = tmp_path / "Program Files"
+    local = tmp_path / "Local"
+    for root in (pf, local):
+        (root / "burnwright").mkdir(parents=True)
+        (root / "burnwright" / "burnwright.exe").write_text("")
+    monkeypatch.setenv("ProgramFiles", str(pf))
+    monkeypatch.delenv("ProgramW6432", raising=False)
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+
+    found = _find_windows_install(("burnwright", "burnwright.exe"))
+    assert found == str(pf / "burnwright" / "burnwright.exe")
+
+
+def test_windows_finder_without_local_app_data(tmp_path, monkeypatch) -> None:
+    """No LOCALAPPDATA set: only Program Files is searched, and nothing breaks."""
+    pf = tmp_path / "Program Files"
+    pf.mkdir()
+    monkeypatch.setenv("ProgramFiles", str(pf))
+    monkeypatch.delenv("ProgramW6432", raising=False)
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+
+    assert _find_windows_install(("burnwright", "burnwright.exe")) is None
+
+
+def test_minipro_offers_burnwright_as_a_gui() -> None:
+    minipro = next(t for t in KNOWN_TOOLS if t.name == "minipro")
+    assert "burnwright" in minipro.gui
+
+
+def test_every_gui_alternative_is_in_the_catalog() -> None:
+    names = {t.name for t in KNOWN_TOOLS}
+    for tool in KNOWN_TOOLS:
+        for gui in tool.gui:
+            assert gui in names, f"{tool.name} offers {gui!r}, which the catalog doesn't know"
