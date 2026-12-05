@@ -9,7 +9,8 @@ Detection runs on all three platforms. In order of preference:
 
 * an executable on ``PATH`` (``shutil.which`` — finds ``.exe`` on Windows too);
 * a macOS ``.app`` bundle in ``/Applications`` or ``~/Applications``;
-* a Windows install under ``Program Files`` / ``Program Files (x86)``.
+* a Windows install under ``Program Files`` / ``Program Files (x86)``, or under
+  ``%LOCALAPPDATA%`` for per-user installers (burnwright's, for one).
 
 Every lookup is injectable so tests never depend on what happens to be installed
 on the machine running them — and so Windows/macOS paths are testable from Linux.
@@ -46,8 +47,8 @@ class KnownTool:
     commands: tuple[str, ...] = ()
     # macOS application bundle name (without ".app"), if it ships as one.
     macos_app: str | None = None
-    # Windows: (subpath under Program Files, exe to run). The subpath is joined
-    # under both "Program Files" and "Program Files (x86)".
+    # Windows: (subpath, exe to run). The subpath is joined under "Program
+    # Files", "Program Files (x86)" and %LOCALAPPDATA% (per-user installs).
     windows_install: tuple[str, str] | None = None
     # Which platforms this tool can exist on. Defaults to all three.
     platforms: tuple[str, ...] = ALL_PLATFORMS
@@ -111,7 +112,16 @@ KNOWN_TOOLS: tuple[KnownTool, ...] = (
         ("minipro",),
         platforms=(LINUX, MACOS),
         terminal=True,
-        gui=("minipro GUI", "qtl866", "Xgpro"),
+        gui=("minipro GUI", "qtl866", "burnwright", "Xgpro"),
+    ),
+    KnownTool(
+        "burnwright",
+        "Programmer",
+        "GUI for XGecu / MiniPRO programmers (T48, T56, T76, TL866II+)",
+        ("burnwright",),
+        macos_app="burnwright",
+        # Tauri's NSIS installer puts it in %LOCALAPPDATA%\burnwright by default.
+        windows_install=("burnwright", "burnwright.exe"),
     ),
     KnownTool(
         "Xgpro",
@@ -234,17 +244,23 @@ def _find_macos_app(app: str) -> str | None:
 
 
 def _windows_program_files_roots() -> list[str]:
-    """The Program Files roots, from the environment (with sane fallbacks)."""
+    """Where Windows installers put programs, from the environment.
+
+    The Program Files roots (with sane fallbacks), then ``%LOCALAPPDATA%``: a
+    per-user installer, such as burnwright's, installs there without admin.
+    """
     roots = [
         os.environ[env]
         for env in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
         if os.environ.get(env)
-    ]
-    return roots or [r"C:\Program Files", r"C:\Program Files (x86)"]
+    ] or [r"C:\Program Files", r"C:\Program Files (x86)"]
+    if os.environ.get("LOCALAPPDATA"):
+        roots.append(os.environ["LOCALAPPDATA"])
+    return roots
 
 
 def _find_windows_install(install: tuple[str, str]) -> str | None:
-    """Return the exe path for a ``(subpath, exe)`` under any Program Files root.
+    """Return the exe path for a ``(subpath, exe)`` under any install root.
 
     ``subpath`` may contain a glob (KiCad installs under a version directory), so
     each root is searched with :meth:`Path.glob` when it does.

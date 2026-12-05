@@ -74,8 +74,8 @@ arguments (`flashrom -p ch341a_spi -r dump.bin`) and run it yourself.
   first of `x-terminal-emulator`, GNOME Terminal, Konsole, Xfce Terminal, kitty,
   Alacritty or xterm. The window stays open at a shell when the tool exits.
 - **There's a GUI for it?** Tools → Find installed tools says so in the tooltip:
-  minipro has *minipro GUI* and *qtl866*, `sigrok-cli` has PulseView, `picocom`
-  has GtkTerm.
+  minipro has *minipro GUI*, *qtl866* and *burnwright*, `sigrok-cli` has
+  PulseView, `picocom` has GtkTerm.
 
 Tools → Find installed tools marks command-line tools for you. For one you add
 by hand, tick **Terminal** in Preferences → Tools, or set `terminal = true` in
