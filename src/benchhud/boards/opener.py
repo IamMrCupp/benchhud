@@ -28,7 +28,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from benchhud.config import ToolConfig
-from benchhud.launcher.tool_launcher import ToolLauncher
+from benchhud.launcher.tool_launcher import ToolLauncher, in_own_scope, systemd_user_available
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +69,11 @@ def default_os_open(path: Path) -> object:
         return subprocess.Popen(["open", str(path)])
     if sys.platform.startswith("win"):
         return subprocess.Popen(["cmd", "/c", "start", "", str(path)], shell=False)
-    return subprocess.Popen(["xdg-open", str(path)])
+    argv = ["xdg-open", str(path)]
+    if systemd_user_available():
+        # Own scope, so the viewer outlives a HUD restart (#565).
+        argv = in_own_scope(argv, path.name)
+    return subprocess.Popen(argv)
 
 
 def open_board(

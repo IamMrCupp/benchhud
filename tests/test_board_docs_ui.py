@@ -332,3 +332,18 @@ def test_window_opens_the_board_in_the_configured_viewer(qtbot, tmp_path, monkey
     )
     assert window.open_board_file(board) is True
     assert launched[0][0] is _FLEX  # honoured the viewer preference
+
+
+@pytest.mark.parametrize("scoped", [True, False])
+def test_os_open_on_linux_uses_its_own_scope_when_it_can(monkeypatch, tmp_path, scoped) -> None:
+    """#565: a viewer xdg-open starts must outlive a HUD restart too."""
+    import benchhud.boards.opener as opener
+
+    popened: list[list[str]] = []
+    monkeypatch.setattr(opener.sys, "platform", "linux")
+    monkeypatch.setattr(opener, "systemd_user_available", lambda: scoped)
+    monkeypatch.setattr(opener.subprocess, "Popen", lambda argv, **kw: popened.append(argv))
+    opener.default_os_open(tmp_path / "board.brd")
+    (argv,) = popened
+    assert argv[-2:] == ["xdg-open", str(tmp_path / "board.brd")]
+    assert (argv[0] == "systemd-run") is scoped
