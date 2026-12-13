@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.2](https://github.com/IamMrCupp/benchhud/compare/v0.37.1...v0.37.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ci:** find the macOS bundle's Python, or fall back to the job's 3.13 ([49317dd](https://github.com/IamMrCupp/benchhud/commit/49317ddcfa23eead8ad6a14bb9e39a3d7886ce2e))
+* **ci:** find the macOS bundle's Python, or fall back to the job's 3.13 ([32df4e3](https://github.com/IamMrCupp/benchhud/commit/32df4e3093591fcffe92a5103fd7e57dd3c3a436))
+
 ## [0.37.1](https://github.com/IamMrCupp/benchhud/compare/v0.37.0...v0.37.1) (2026-12-13)
 
 
