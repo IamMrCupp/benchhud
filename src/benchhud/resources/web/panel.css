@@ -118,15 +118,33 @@ body.offline .live {
 
 /* --- job card --- */
 
+/* One fixed size whatever the device is called, centred across the page, so the
+   card sits in the same place on every job. A long name or detail line is cut
+   with an ellipsis rather than stretching the card. Sized for the page's
+   documented 400 x 200 browser source. */
+body.page-job {
+  display: flex;
+  justify-content: center;
+}
+
 .job {
   position: relative;
-  display: inline-block;
-  min-width: 16em;
+  box-sizing: border-box;
+  width: 360px;
+  height: 96px;
   padding: 8px 12px;
   background: var(--panel-bg);
   border: 1px solid var(--cell-border);
   border-radius: 5px;
   color: var(--panel-fg);
+  overflow: hidden;
+}
+
+.job .title,
+.job .detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .job .title {

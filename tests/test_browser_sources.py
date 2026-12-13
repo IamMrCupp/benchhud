@@ -222,6 +222,21 @@ def test_the_job_card_carries_a_credit_that_can_be_turned_off(served) -> None:
     assert ".job .credit" in css.decode()
 
 
+def test_the_job_card_is_one_size_and_centred(served) -> None:
+    """The card doesn't grow with the device name and sits mid-page on every job."""
+    _, server = served
+    _, page = _get(server, "/panel/job")
+    assert '<body class="page-job">' in page.decode()
+    _, css = _get(server, "/static/panel.css")
+    css = css.decode()
+    card = css.split(".job {", 1)[1].split("}", 1)[0]
+    assert "width: 360px;" in card
+    assert "height: 96px;" in card
+    assert "inline-block" not in card
+    assert "justify-content: center;" in css.split("body.page-job {", 1)[1].split("}", 1)[0]
+    assert "text-overflow: ellipsis;" in css
+
+
 def test_hidden_beats_every_panels_own_display(served) -> None:
     """A hidden card must not be displayed, whatever its panel's rule says (#444).
 
