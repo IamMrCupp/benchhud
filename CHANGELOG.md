@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.4](https://github.com/IamMrCupp/benchhud/compare/v0.37.3...v0.37.4) (2026-12-13)
+
+
+### Bug Fixes
+
+* **macos:** take the stapled app from Briefcase's zip when dist/ has no copy ([c23fe2e](https://github.com/IamMrCupp/benchhud/commit/c23fe2e43ccb59751972d88870dfcc5fc9a2909b))
+* **macos:** take the stapled app from Briefcase's zip when dist/ has no copy ([054cb8f](https://github.com/IamMrCupp/benchhud/commit/054cb8fb7fcc812da8a4445c15d0c4b243c7082d))
+
 ## [0.37.3](https://github.com/IamMrCupp/benchhud/compare/v0.37.2...v0.37.3) (2026-12-13)
 
 
