@@ -219,3 +219,18 @@ def test_a_notary_answer_that_is_not_json_is_an_error() -> None:
 def test_usage_without_an_identity(capsys) -> None:
     assert package_dmg.main([]) == 2
     assert "package_dmg.py" in capsys.readouterr().out
+
+
+def test_the_stapled_copy_in_dist_is_the_one_that_goes_in_the_image(tmp_path) -> None:
+    """Briefcase 0.4.8 staples a copy in dist/, not the app in build/."""
+    recorder = _Recorder()
+    app = _app(tmp_path, version="2.0.0")
+    copied = tmp_path / "dist" / app.name
+    (copied / "Contents").mkdir(parents=True)
+    (copied / "Contents" / "Info.plist").write_bytes((app / "Contents" / "Info.plist").read_bytes())
+    dmg = _package(tmp_path, recorder, app)
+    assert ["xcrun", "stapler", "validate", str(copied)] in recorder.steps
+    assert ["xcrun", "stapler", "validate", str(app)] not in recorder.steps
+    built_dmg, _volume, settings = recorder.built[0]
+    assert built_dmg == dmg
+    assert str(copied) in json.dumps(settings)
