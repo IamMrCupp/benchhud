@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.5](https://github.com/IamMrCupp/benchhud/compare/v0.37.4...v0.37.5) (2026-12-13)
+
+
+### Bug Fixes
+
+* **launcher:** run each tool in its own systemd scope so it outlives a HUD restart ([b4e2385](https://github.com/IamMrCupp/benchhud/commit/b4e23851ca4b8fcb09c839d8a9e174e18a27afae))
+* **launcher:** run each tool in its own systemd scope so it outlives a HUD restart ([a75eefd](https://github.com/IamMrCupp/benchhud/commit/a75eefdcd407680ff51b1602fa0da2add78e6d91))
+
 ## [0.37.4](https://github.com/IamMrCupp/benchhud/compare/v0.37.3...v0.37.4) (2026-12-13)
 
 
