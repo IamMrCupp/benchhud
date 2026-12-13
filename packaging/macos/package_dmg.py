@@ -119,6 +119,26 @@ def _build_dmg(dmg: Path, volume_name: str, settings: dict[str, object]) -> None
     dmgbuild.build_dmg(filename=str(dmg), volume_name=volume_name, settings=settings)
 
 
+def stapled_app(app: Path, dist: Path, run: Runner) -> Path:
+    """The copy of ``app`` that carries Briefcase's notarization ticket.
+
+    Up to 0.4.7 Briefcase stapled the app in build/ itself. 0.4.8 copies it to
+    dist/, staples the copy, and packs that copy into ``dist/<name>-<v>.app.zip``,
+    leaving the app in build/ with no ticket. Take the copy in dist/ if it's
+    still there, else unpack the stapled app from the zip, else the one in build/.
+    """
+    copied = dist / app.name
+    if copied.is_dir():
+        return copied
+    zips = sorted(dist.glob("*.app.zip"))
+    if zips:
+        unpacked = dist / "stapled"
+        run(["rm", "-rf", str(unpacked)])
+        run(["ditto", "-x", "-k", str(zips[0]), str(unpacked)])
+        return unpacked / app.name
+    return app
+
+
 def package(
     identity: str,
     *,
@@ -134,14 +154,10 @@ def package(
     if not app.is_dir():
         raise PackagingError(f"{app} isn't built: run briefcase create and build first")
 
-    # 1. The app: signed, notarized and stapled by Briefcase. Up to 0.4.7 it did
-    # that to the app in build/; 0.4.8 copies it to dist/ and staples the copy
-    # there, leaving build/ unstapled. Use the stapled one, wherever it is.
+    # 1. The app: signed, notarized and stapled by Briefcase (see stapled_app).
     briefcase = [python, "-m", "briefcase", "package", "macOS", "app", "-p", "zip"]
     run([*briefcase, "--identity", identity, "--no-input"])
-    copied = dist / app.name
-    if copied.is_dir():
-        app = copied
+    app = stapled_app(app, dist, run)
     run(["xcrun", "stapler", "validate", str(app)])
     # The zip was only the vehicle for the notary service; the release is the .dmg.
     for leftover in dist.glob("*.app.zip"):
@@ -152,6 +168,10 @@ def package(
     dist.mkdir(parents=True, exist_ok=True)
     dmg.unlink(missing_ok=True)
     build_dmg(dmg, f"{app.stem} {app_version(app)}", dmg_settings(app, icon))
+    # The app unpacked from Briefcase's zip is inside the image now.
+    unpacked = dist / "stapled"
+    if unpacked.is_dir():
+        run(["rm", "-rf", str(unpacked)])
 
     # 3. The image: signed, notarized, stapled.
     run(["codesign", "--sign", identity, "--force", "--timestamp", str(dmg)])
