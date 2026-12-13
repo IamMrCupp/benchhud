@@ -413,8 +413,17 @@ jobs:
       # check's real lookup with the bundle's own interpreter and packages.
       - name: The bundled Python checks certificates (update check)
         run: |
-          res=build/benchhud/macos/app/benchhud.app/Contents/Resources
-          for py in build/benchhud/macos/app/benchhud.app/Contents/Frameworks/Python.framework/Versions/[0-9]*/bin/python3; do break; done
+          app=build/benchhud/macos/app/benchhud.app
+          res=$app/Contents/Resources
+          # The bundle's own interpreter when it ships one. Newer Briefcase builds
+          # drop the framework's bin/ from the app, so fall back to this job's
+          # Python 3.13 with the bundle's packages: truststore and the Keychain
+          # lookup this step is about are in app_packages either way.
+          py=$(find "$app/Contents/Frameworks" -path "*Python.framework/Versions/*/bin/python3" -type f 2>/dev/null | head -1)
+          if [ -z "$py" ]; then
+            echo "::notice::No interpreter in the bundle; checking its packages with $(command -v python3.13 || command -v python3)"
+            py=$(command -v python3.13 || command -v python3)
+          fi
           "$py" -I -c '
           import sys
           sys.path[:0] = [sys.argv[1] + "/app", sys.argv[1] + "/app_packages"]
