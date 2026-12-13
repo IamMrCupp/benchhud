@@ -134,9 +134,14 @@ def package(
     if not app.is_dir():
         raise PackagingError(f"{app} isn't built: run briefcase create and build first")
 
-    # 1. The app: signed, notarized, and stapled in build/ by Briefcase.
+    # 1. The app: signed, notarized and stapled by Briefcase. Up to 0.4.7 it did
+    # that to the app in build/; 0.4.8 copies it to dist/ and staples the copy
+    # there, leaving build/ unstapled. Use the stapled one, wherever it is.
     briefcase = [python, "-m", "briefcase", "package", "macOS", "app", "-p", "zip"]
     run([*briefcase, "--identity", identity, "--no-input"])
+    copied = dist / app.name
+    if copied.is_dir():
+        app = copied
     run(["xcrun", "stapler", "validate", str(app)])
     # The zip was only the vehicle for the notary service; the release is the .dmg.
     for leftover in dist.glob("*.app.zip"):
