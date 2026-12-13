@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import plistlib
+import shutil
 from pathlib import Path
 
 import pytest
@@ -168,13 +169,21 @@ def test_the_zip_briefcase_leaves_behind_is_removed(tmp_path) -> None:
     recorder = _Recorder()
     real_run = recorder.run
 
+    app = _app(tmp_path)
+
     def run(command, *, capture: bool = False) -> str:
         if command[:3] == ["python", "-m", "briefcase"]:
             (dist / "benchhud-1.2.3.app.zip").write_bytes(b"zip")
+        if command[:2] == ["ditto", "-x"]:
+            contents = Path(command[-1]) / app.name / "Contents"
+            contents.mkdir(parents=True)
+            (contents / "Info.plist").write_bytes((app / "Contents" / "Info.plist").read_bytes())
+        if command[:2] == ["rm", "-rf"]:
+            shutil.rmtree(command[2], ignore_errors=True)
         return real_run(command, capture=capture)
 
     recorder.run = run  # type: ignore[method-assign]
-    _package(tmp_path, recorder)
+    _package(tmp_path, recorder, app)
     assert [p.name for p in dist.iterdir()] == ["benchhud-1.2.3.dmg"]
 
 
@@ -234,3 +243,35 @@ def test_the_stapled_copy_in_dist_is_the_one_that_goes_in_the_image(tmp_path) ->
     built_dmg, _volume, settings = recorder.built[0]
     assert built_dmg == dmg
     assert str(copied) in json.dumps(settings)
+
+
+def test_without_a_copy_in_dist_the_stapled_app_comes_out_of_the_zip(tmp_path) -> None:
+    """Briefcase 0.4.8 can leave only the zip of the stapled app in dist/."""
+    recorder = _Recorder()
+    app = _app(tmp_path)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    zipped = dist / "benchhud-1.2.3.app.zip"
+    zipped.write_bytes(b"zip")
+    unpacked = dist / "stapled"
+
+    def run(command, *, capture: bool = False) -> str:
+        if command[:2] == ["ditto", "-x"]:
+            # What ditto would leave: the stapled app, version and all.
+            (unpacked / app.name / "Contents").mkdir(parents=True)
+            plist = app / "Contents" / "Info.plist"
+            (unpacked / app.name / "Contents" / "Info.plist").write_bytes(plist.read_bytes())
+        return recorder.run(command, capture=capture)
+
+    package_dmg.package(
+        IDENTITY,
+        app=app,
+        icon=tmp_path / "no-icon.icns",
+        dist=dist,
+        run=run,
+        build_dmg=recorder.build_dmg,
+        python="python",
+    )
+    assert ["ditto", "-x", "-k", str(zipped), str(unpacked)] in recorder.steps
+    assert ["xcrun", "stapler", "validate", str(unpacked / app.name)] in recorder.steps
+    assert not zipped.exists()
