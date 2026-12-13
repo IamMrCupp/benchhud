@@ -29,7 +29,7 @@ panel URLs.
 |---|---|
 | `http://127.0.0.1:8780/panel/meter` | The meter: DMM line plus the V / A / W / max-current cells, in the dock's LCD style and colours. |
 | `http://127.0.0.1:8780/panel/graph` | The live V / A / W trend. Each line gets its own vertical range, as the on-stream graph does. History length follows *Graph history* in Preferences. |
-| `http://127.0.0.1:8780/panel/job` | The selected job: device, board number, ticket ref, status. Empty when no job is selected. |
+| `http://127.0.0.1:8780/panel/job` | The selected job: device, board number, ticket ref, status. Empty when no job is selected. The card is a fixed 360 × 96, centred across the page; size the source 400 × 200. |
 | `http://127.0.0.1:8780/panel/nowplaying` | What's playing on the bench: artwork, title, artist. Slides in on each new track, hides while paused. Linux. See below. |
 
 In OBS: **+** → **Browser** → paste a URL. Width 400 × height 200 fits the meter
