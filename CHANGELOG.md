@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.3](https://github.com/IamMrCupp/benchhud/compare/v0.37.2...v0.37.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **macos:** build the .dmg around the app Briefcase stapled in dist/ ([13a0d59](https://github.com/IamMrCupp/benchhud/commit/13a0d590bcd3abc19d4b53fee414827069b8c1cc))
+* **macos:** build the .dmg around the app Briefcase stapled in dist/ ([53aeba0](https://github.com/IamMrCupp/benchhud/commit/53aeba0b321131cbe4bf0effd0416f12f4d7c7f8))
+
 ## [0.37.2](https://github.com/IamMrCupp/benchhud/compare/v0.37.1...v0.37.2) (2026-12-13)
 
 
