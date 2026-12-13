@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.1](https://github.com/IamMrCupp/benchhud/compare/v0.37.0...v0.37.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **browser-sources:** give the job card one fixed size, centred on its page ([6c93a4f](https://github.com/IamMrCupp/benchhud/commit/6c93a4fac32df23717d0413530fb07bc71e060aa))
+* **browser-sources:** give the job card one fixed size, centred on its page ([589e660](https://github.com/IamMrCupp/benchhud/commit/589e660fc6b676c44636199f4d4f1e0b1d0deb2b))
+
 ## [0.37.0](https://github.com/IamMrCupp/benchhud/compare/v0.36.2...v0.37.0) (2026-12-05)
 
 
