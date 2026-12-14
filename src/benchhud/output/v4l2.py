@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import os
+import select
 import struct
 from collections.abc import Callable
 from typing import Protocol
@@ -62,6 +63,45 @@ VIDIOC_S_FMT = (3 << 30) | (V4L2_FORMAT_SIZE << 16) | (ord("V") << 8) | 5
 _FORMAT_STRUCT = "=I4x12I"
 
 BYTES_PER_PIXEL = 3
+
+# --- who's reading (#558) ---------------------------------------------------
+#: v4l2loopback's own event (``linux/v4l2loopback.h``, 0.12.7 and later): the
+#: number of clients reading the node, sent when it changes.
+#: ``V4L2_EVENT_PRIVATE_START + 0x08E00000 + 1``.
+V4L2_EVENT_PRI_CLIENT_USAGE = 0x08000000 + 0x08E00000 + 1
+#: Queue the current count straight away, not only on the next change.
+V4L2_EVENT_SUB_FL_SEND_INITIAL = 1
+#: ``struct v4l2_event_subscription``: type, id, flags, then five reserved u32s.
+_SUBSCRIPTION_STRUCT = "=8I"
+#: ``_IOW('V', 90, struct v4l2_event_subscription)``.
+VIDIOC_SUBSCRIBE_EVENT = (
+    (1 << 30) | (struct.calcsize(_SUBSCRIPTION_STRUCT) << 16) | (ord("V") << 8) | 90
+)
+#: ``sizeof(struct v4l2_event)`` on 64-bit Linux: a u32 type, the 64-byte union
+#: at offset 8 (it's 8-aligned), then pending, sequence, a timespec, id and
+#: eight reserved u32s, padded to 8.
+V4L2_EVENT_SIZE = 136
+#: ``_IOR('V', 89, struct v4l2_event)``.
+VIDIOC_DQEVENT = (2 << 30) | (V4L2_EVENT_SIZE << 16) | (ord("V") << 8) | 89
+
+
+def pack_usage_subscription() -> bytes:
+    """The ``VIDIOC_SUBSCRIBE_EVENT`` payload for v4l2loopback's reader count."""
+    return struct.pack(
+        _SUBSCRIPTION_STRUCT,
+        V4L2_EVENT_PRI_CLIENT_USAGE,
+        0,
+        V4L2_EVENT_SUB_FL_SEND_INITIAL,
+        *([0] * 5),
+    )
+
+
+def unpack_usage_event(payload: bytes | bytearray) -> int | None:
+    """The reader count from a dequeued ``struct v4l2_event``, or None for another event."""
+    if len(payload) < 12:
+        raise ValueError(f"event payload is {len(payload)} bytes, too short")
+    event_type, count = struct.unpack_from("=I4xI", payload)
+    return count if event_type == V4L2_EVENT_PRI_CLIENT_USAGE else None
 
 
 def pack_v4l2_format(width: int, height: int, pixelformat: int = V4L2_PIX_FMT_RGB24) -> bytes:
@@ -121,6 +161,9 @@ class V4l2Device(Protocol):
         """Release the device."""
         ...
 
+    # Optional: ``readers() -> int | None``, how many clients read the node, or
+    # None when that can't be known. A device without it counts as read.
+
 
 #: Takes ``(device, width, height)`` and returns an opened :class:`V4l2Device`.
 DeviceFactory = Callable[[str, int, int], V4l2Device]
@@ -154,6 +197,7 @@ class V4l2LoopbackSink:
                 f"{device} opened as fourcc {opened.pixelformat:#x}, not BGR24 or RGB24"
             )
         self._swap = self._device.pixelformat != V4L2_PIX_FMT_BGR24
+        self._written = False
 
     @property
     def size(self) -> tuple[int, int]:
@@ -167,6 +211,20 @@ class V4l2LoopbackSink:
     def swaps_channels(self) -> bool:
         """Whether each frame is converted to RGB (the node didn't take BGR24)."""
         return self._swap
+
+    def readers(self) -> int | None:
+        """How many clients are reading the node, or None when it can't tell.
+
+        None (an older v4l2loopback, a device that doesn't say) means treat it
+        as read: the caller keeps sending, as it always did. It's None until
+        the first frame is written, too: with ``exclusive_caps=1`` a node only
+        offers itself for capture once its writer has written, so nothing could
+        ever open it to become a reader.
+        """
+        probe = getattr(self._device, "readers", None)
+        if probe is None or not self._written:
+            return None
+        return probe()
 
     def send(self, frame: np.ndarray) -> None:
         if self._device is None:
@@ -186,6 +244,7 @@ class V4l2LoopbackSink:
         if self._swap:
             pixels = cv2.cvtColor(pixels, cv2.COLOR_BGR2RGB)
         self._device.write(memoryview(pixels).cast("B"))
+        self._written = True
 
     def close(self) -> None:
         if self._device is None:
@@ -195,11 +254,42 @@ class V4l2LoopbackSink:
 
 
 class _LoopbackFd:
-    """A raw file descriptor that writes whole frames."""
+    """A raw file descriptor that writes whole frames, and knows who reads them."""
 
     def __init__(self, fd: int, pixelformat: int = V4L2_PIX_FMT_RGB24) -> None:
         self._fd = fd
         self.pixelformat = pixelformat
+        self._readers: int | None = None
+        self._events: select.poll | None = None
+        import fcntl  # Unix-only, like the open
+
+        try:
+            fcntl.ioctl(fd, VIDIOC_SUBSCRIBE_EVENT, pack_usage_subscription())
+        except OSError:
+            return  # a v4l2loopback without the event: readers() stays None
+        self._events = select.poll()
+        self._events.register(fd, select.POLLPRI)
+
+    def readers(self) -> int | None:
+        """The node's reader count, as of the last event v4l2loopback sent.
+
+        Never blocks: it only dequeues events that are already waiting. None
+        until the first one arrives, or when the module doesn't send them.
+        """
+        if self._events is None:
+            return None
+        import fcntl
+
+        while any(revents & select.POLLPRI for _fd, revents in self._events.poll(0)):
+            event = bytearray(V4L2_EVENT_SIZE)
+            try:
+                fcntl.ioctl(self._fd, VIDIOC_DQEVENT, event)
+            except OSError:
+                break
+            count = unpack_usage_event(event)
+            if count is not None:
+                self._readers = count
+        return self._readers
 
     def write(self, data: bytes | memoryview) -> None:
         view = memoryview(data)

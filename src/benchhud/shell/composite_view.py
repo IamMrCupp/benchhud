@@ -55,7 +55,8 @@ class CompositeView(QWidget):
         # Nothing is drawn while the view is hidden; showEvent catches it up (#347).
         if self._frame is None or not self.isVisible():
             return
-        self._label.setPixmap(bgr_to_fitted_pixmap(self._frame, self._label.size()))
+        label = self._label
+        label.setPixmap(bgr_to_fitted_pixmap(self._frame, label.size(), label.devicePixelRatioF()))
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -71,13 +72,16 @@ class CompositeView(QWidget):
         if self._frame is None or shown is None or shown.isNull():
             return None
         local = self._label.mapFrom(self, pos.toPoint())
-        left = (self._label.width() - shown.width()) / 2.0
-        top = (self._label.height() - shown.height()) / 2.0
+        # In the label's (logical) pixels: the pixmap may be in the screen's.
+        shown_size = shown.deviceIndependentSize()
+        shown_w, shown_h = shown_size.width(), shown_size.height()
+        left = (self._label.width() - shown_w) / 2.0
+        top = (self._label.height() - shown_h) / 2.0
         x, y = local.x() - left, local.y() - top
-        if not (0 <= x < shown.width() and 0 <= y < shown.height()):
+        if not (0 <= x < shown_w and 0 <= y < shown_h):
             return None
         height, width = self._frame.shape[:2]
-        return x * width / shown.width(), y * height / shown.height()
+        return x * width / shown_w, y * height / shown_h
 
     def set_picking(self, picking: bool) -> None:
         """A crosshair while a click is wanted."""

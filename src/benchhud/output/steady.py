@@ -99,6 +99,10 @@ class SteadySink:
         self._close_wait = close_wait
         self._cond = threading.Condition()
         self._pending: np.ndarray | None = None
+        # Held: nobody reads the node, so the caller stopped sending on purpose
+        # (#558). The last frame still goes out again on time; the stretch just
+        # isn't logged as frames gone missing.
+        self._held = False
         self._closed = False
         self._error: BaseException | None = None
         # Who closes the inner sink: close() does, unless a write was still
@@ -123,6 +127,21 @@ class SteadySink:
         """The sink frames are written to."""
         return self._sink
 
+    def readers(self) -> int | None:
+        """How many clients read the node, or None when the sink can't tell."""
+        probe = getattr(self._sink, "readers", None)
+        return probe() if probe is not None else None
+
+    def hold(self) -> None:
+        """Nobody's reading: no new frames for now, and that's not a stall (#558).
+
+        The writer keeps writing the last frame again every ``repeat_after``,
+        so a reader that turns up gets a picture at once and a fresh one with
+        the next :meth:`send`, which also ends the hold.
+        """
+        with self._cond:
+            self._held = True
+
     def send(self, frame: np.ndarray) -> None:
         """Hand over one frame; it's copied, and written on the writer thread."""
         self._check_open()
@@ -133,6 +152,7 @@ class SteadySink:
         with self._cond:
             self._check_open()
             self._pending = copy
+            self._held = False
             self._cond.notify()
 
     def _check_open(self) -> None:
@@ -211,7 +231,12 @@ class SteadySink:
                     gaps.flush(now)
                 if new is None:
                     self.repeats += 1
-                    fresh.repeat(now)
+                    with self._cond:
+                        held = self._held
+                    if held:
+                        fresh.held(now)
+                    else:
+                        fresh.repeat(now)
                 else:
                     frame = new
                     fresh.new(now)
@@ -251,6 +276,10 @@ class _NewFrames:
                 now - self._last,
                 _times(self._repeats),
             )
+        self._last, self._repeats, self._said = now, 0, False
+
+    def held(self, now: float) -> None:
+        """A repeat while the caller holds back on purpose: start the clock over."""
         self._last, self._repeats, self._said = now, 0, False
 
     def repeat(self, now: float) -> None:

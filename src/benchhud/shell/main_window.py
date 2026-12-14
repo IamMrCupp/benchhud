@@ -119,7 +119,7 @@ from benchhud.obs.protocol import local_password
 from benchhud.obs.tool_scenes import ToolScenes
 from benchhud.output.feeds import fit_frame, thermal_frame, thermal_size
 from benchhud.output.onair import Layer, compose_on_air, compose_preview, excluded
-from benchhud.output.sink import OutputSink, open_output_sink
+from benchhud.output.sink import OutputSink, open_output_sink, unread
 from benchhud.overlay.calibration import CalibrationError, Pair, find_tip, solve
 from benchhud.overlay.composite import (
     MarkerTracker,
@@ -1665,7 +1665,7 @@ class MainWindow(QMainWindow):
             low, high = self._thermal_range.update(temps)
             settings = replace(settings, tmin=low, tmax=high)
         thermal_sink = self._thermal_feed_sink(temps)
-        if thermal_sink is not None:
+        if thermal_sink is not None and not unread(thermal_sink):
             self._publish_feed(
                 "thermal",
                 thermal_frame(
@@ -2613,7 +2613,7 @@ class MainWindow(QMainWindow):
         module unloaded, OBS gone) is dropped rather than raising into the Qt
         slot on every frame.
         """
-        if self._sink is None:
+        if self._sink is None or unread(self._sink):
             return
         width, height = self._sink.size
         if frame.shape[1] != width or frame.shape[0] != height:
@@ -2630,7 +2630,7 @@ class MainWindow(QMainWindow):
         A feed that fails is dropped on its own; the composite carries on.
         """
         sink = self._feed_sinks.get(name)
-        if sink is None:
+        if sink is None or unread(sink):
             return
         try:
             sink.send(fit_frame(frame, sink.size))

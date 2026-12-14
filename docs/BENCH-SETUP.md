@@ -345,6 +345,13 @@ height (540x720 for the bench's portrait Sipeed at 720p), with the colour scale
 when the overlay shows one. Neither
 carries the meter or graph overlays: those stay on the composite.
 
+A node nothing reads gets no new frames — v4l2loopback says how many readers
+each node has, and scaling and colouring a picture for nobody cost the bench
+about 12% of a core. The last frame still goes out ten times a second, so
+anything that opens the node gets a picture at once and live ones from the next
+frame. That goes for the composite node too. An older v4l2loopback that doesn't
+report readers gets every frame, as before.
+
 ### Rebuild the initramfs after changing the options
 
 The options file on disk isn't the copy the module reads at boot.
@@ -483,6 +490,12 @@ back to OpenCV.
 ```bash
 benchhud config set performance.opencv_threads 2
 ```
+
+Whatever the count, the pool waits on a condition between jobs instead of
+spinning. OpenCV's own default is to busy-wait for the next job, and with 2
+threads the idle worker burned a third of a core doing it (#558). benchhud sets
+`OPENCV_THREAD_POOL_ACTIVE_WAIT_WORKER` and `OPENCV_THREAD_POOL_ACTIVE_WAIT_MAIN`
+to 0 before OpenCV loads; set either in the environment to override it.
 
 Quit benchhud before running that, and start it again after. There's no
 Preferences control for it. benchhud logs the count OpenCV ended up with at

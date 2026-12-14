@@ -20,6 +20,13 @@ def bench_board() -> np.ndarray:
     return temps
 
 
+def _lightness(bgr: np.ndarray) -> int:
+    from PySide6.QtGui import QColor
+
+    blue, green, red = (int(v) for v in bgr)
+    return QColor(red, green, blue).lightness()
+
+
 def test_auto_range_brightens_a_warm_board(qtbot) -> None:
     fixed = ThermalPanel()
     qtbot.addWidget(fixed)
@@ -28,8 +35,8 @@ def test_auto_range_brightens_a_warm_board(qtbot) -> None:
     auto = ThermalPanel()
     qtbot.addWidget(auto)
     auto.update_temps(bench_board())  # auto is the default
-    hot = auto._source_pixmap.toImage().pixelColor(134, 67).lightness()
-    dark_hot = fixed._source_pixmap.toImage().pixelColor(134, 67).lightness()
+    hot = _lightness(auto._heat[67, 134])
+    dark_hot = _lightness(fixed._heat[67, 134])
     assert hot > dark_hot + 80  # the hot part now reads near the top of the palette
     assert "scale 22 to 32°C" in auto.readout_text  # the median to the peak
 

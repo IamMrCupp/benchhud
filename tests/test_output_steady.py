@@ -413,3 +413,43 @@ def test_the_linux_loopback_is_written_on_its_own_thread(monkeypatch) -> None:
     finally:
         sink.close()
     assert sink.inner.closed
+
+
+# --- nobody reading (#558) --------------------------------------------------
+
+
+def test_readers_come_from_the_inner_sink(sinks) -> None:
+    inner = _Recorder()
+    assert sinks(inner).readers() is None  # a sink that can't tell
+
+    inner.readers = lambda: 0
+    assert sinks(inner).readers() == 0
+
+
+def test_a_held_feed_keeps_repeating_without_calling_it_a_freeze(sinks, caplog) -> None:
+    """Holding back for a node nobody reads is on purpose, not a stalled GUI thread."""
+    caplog.set_level(logging.WARNING, logger="benchhud.output.steady")
+    inner = _Recorder()
+    sink = sinks(inner, repeat_after=0.02, gap_log=0.1)
+    sink.send(_frame(1))
+    inner.wait_for(1)
+    sink.hold()
+    inner.wait_for(len(inner.writes) + 15)  # 0.3 s of repeats, three times gap_log
+    sink.send(_frame(2))
+    inner.wait_for_frame(2)
+
+    assert _messages(caplog, "no new frame") == []
+    assert _messages(caplog, "new frames again") == []
+
+
+def test_a_send_ends_the_hold(sinks, caplog) -> None:
+    caplog.set_level(logging.WARNING, logger="benchhud.output.steady")
+    inner = _Recorder()
+    sink = sinks(inner, repeat_after=0.02, gap_log=0.15)
+    sink.send(_frame(1))
+    inner.wait_for(1)
+    sink.hold()
+    sink.send(_frame(2))
+    inner.wait_for_frame(2)
+
+    assert len(_wait_for_lines(caplog, "no new frame")) == 1  # a real stall still says so

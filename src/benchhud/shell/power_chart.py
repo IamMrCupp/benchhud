@@ -17,6 +17,12 @@ from benchhud.instruments.power_history import PowerHistory
 from benchhud.instruments.telemetry import TelemetrySnapshot
 from benchhud.palette import palette
 
+#: While the readings hold still, the chart scrolls on at most this often (#558).
+#: A change redraws it at once. An idle bench reads the same 0 V five times a
+#: second, and each redraw of the antialiased chart cost the GUI thread for a
+#: picture that only moved the time axis along.
+IDLE_REFRESH_S = 1.0
+
 
 class PowerChart(QWidget):
     """Scrolling V/A/W trend over a rolling time window."""
@@ -74,6 +80,8 @@ class PowerChart(QWidget):
         self.reference_series.attachAxis(self._axis_a)
         self.reference_series.setPen(QPen(QColor("#8a93a3"), 2, Qt.PenStyle.DashLine))
         self._reference: list[tuple[float, float]] = []
+        self._last_reading: tuple[float, float] | None = None
+        self._drawn_at: float | None = None  # the newest sample the chart shows
 
         view = QChartView(self._chart)
         view.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -106,6 +114,10 @@ class PowerChart(QWidget):
 
     def add_reading(self, voltage: float, current: float, t: float) -> None:
         self._history.add(voltage, current, t)
+        steady = (voltage, current) == self._last_reading
+        self._last_reading = (voltage, current)
+        if steady and self._drawn_at is not None and t - self._drawn_at < IDLE_REFRESH_S:
+            return  # same reading as last time: the chart catches up within a second
         self._refresh()
 
     def update_from_snapshot(self, snapshot: TelemetrySnapshot, t: float) -> None:
@@ -120,6 +132,7 @@ class PowerChart(QWidget):
             return
 
         t_latest = samples[-1].t
+        self._drawn_at = t_latest
         # Don't show empty time before the first sample (early on there's less
         # data than the window is wide).
         t_min = max(t_latest - self._window, samples[0].t)
