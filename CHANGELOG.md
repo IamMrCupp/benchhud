@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.7](https://github.com/IamMrCupp/benchhud/compare/v0.37.6...v0.37.7) (2026-12-14)
+
+
+### Bug Fixes
+
+* **hud:** fit frames to whole logical pixels so QLabel stops rescaling them on every paint ([c2251e3](https://github.com/IamMrCupp/benchhud/commit/c2251e3708e52a4cba5de6ec6048bb585c5dc44a))
+* **hud:** fit frames to whole logical pixels so QLabel stops rescaling them on every paint ([0fe117e](https://github.com/IamMrCupp/benchhud/commit/0fe117eb1e20e36fec4b6d7f0a1f7b29aa2fdfed))
+
 ## [0.37.6](https://github.com/IamMrCupp/benchhud/compare/v0.37.5...v0.37.6) (2026-12-14)
 
 
