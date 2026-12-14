@@ -192,10 +192,29 @@ def test_a_scaled_screen_gets_a_pixmap_at_its_own_pixels() -> None:
 
     pixmap = bgr_to_fitted_pixmap(frame, QSize(400, 300), dpr=1.25)
 
-    assert (pixmap.width(), pixmap.height()) == (500, 281)  # 400x300 is 500x375 on screen
+    # 400x300 is 500x375 on screen; 16:9 in that is 500x281, trimmed to 500x280
+    # so it's a whole 400x224 logical.
+    assert (pixmap.width(), pixmap.height()) == (500, 280)
     assert pixmap.devicePixelRatio() == 1.25
     shown = pixmap.deviceIndependentSize()
-    assert shown.width() == pytest.approx(400) and shown.height() == pytest.approx(224.8)
+    assert (shown.width(), shown.height()) == (400, 224)
+
+
+@pytest.mark.parametrize("dpr", [1.0, 1.25, 1.5, 1.75, 2.0, 0.75])
+@pytest.mark.parametrize("target", [(1063, 599), (323, 431), (401, 226), (17, 9)])
+def test_a_fitted_pixmap_is_a_whole_number_of_logical_pixels(dpr, target) -> None:
+    """QLabel smooth-scales one that isn't on every paint (#558)."""
+    frame = np.zeros((540, 960, 3), dtype=np.uint8)
+
+    pixmap = bgr_to_fitted_pixmap(frame, QSize(*target), dpr=dpr)
+
+    shown = pixmap.deviceIndependentSize()
+    assert shown.width() == pytest.approx(round(shown.width()), abs=1e-6)
+    assert shown.height() == pytest.approx(round(shown.height()), abs=1e-6)
+    assert shown.width() <= target[0] and shown.height() <= target[1]
+    assert shown.width() / shown.height() == pytest.approx(
+        16 / 9, rel=0.5 if target == (17, 9) else 0.03
+    )
 
 
 def test_a_view_not_laid_out_yet_gets_the_frame_as_it_is() -> None:
