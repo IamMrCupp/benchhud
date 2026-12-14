@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.10](https://github.com/IamMrCupp/benchhud/compare/v0.37.9...v0.37.10) (2026-12-14)
+
+
+### Reverts
+
+* **hud:** back out the GPU scope panel ([#594](https://github.com/IamMrCupp/benchhud/issues/594)), the live HUD ran 14 points hotter with it ([9faa34d](https://github.com/IamMrCupp/benchhud/commit/9faa34df59719f7ffebf0f13f4b255649c20cb08))
+* **hud:** back out the GPU scope panel ([#594](https://github.com/IamMrCupp/benchhud/issues/594)), the live HUD ran 14 points hotter with it ([541a437](https://github.com/IamMrCupp/benchhud/commit/541a43700afc50a030b2aed0f18694d061baef7a))
+
 ## [0.37.9](https://github.com/IamMrCupp/benchhud/compare/v0.37.8...v0.37.9) (2026-12-14)
 
 
