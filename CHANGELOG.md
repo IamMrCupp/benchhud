@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.9](https://github.com/IamMrCupp/benchhud/compare/v0.37.8...v0.37.9) (2026-12-14)
+
+
+### Performance
+
+* **hud:** draw the scope dock panel on the GPU through a shared GpuPicture ([61eee7e](https://github.com/IamMrCupp/benchhud/commit/61eee7e4dac5302d555d15832974abb64965708a))
+* **hud:** draw the scope dock panel on the GPU through a shared GpuPicture ([0ae033c](https://github.com/IamMrCupp/benchhud/commit/0ae033ceba9f66da165d964ba50c1585725289bf))
+
 ## [0.37.8](https://github.com/IamMrCupp/benchhud/compare/v0.37.7...v0.37.8) (2026-12-14)
 
 
