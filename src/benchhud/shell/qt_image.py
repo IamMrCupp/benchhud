@@ -61,20 +61,36 @@ def _resized(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     return frame
 
 
-def bgr_to_fitted_pixmap(frame: np.ndarray, target: QSize) -> QPixmap:
+def device_size(target: QSize, dpr: float) -> QSize:
+    """``target`` (a widget's size, in logical pixels) in device pixels."""
+    if dpr == 1.0 or target.isEmpty():
+        return target
+    return QSize(round(target.width() * dpr), round(target.height() * dpr))
+
+
+def bgr_to_fitted_pixmap(frame: np.ndarray, target: QSize, dpr: float = 1.0) -> QPixmap:
     """A pixmap of ``frame`` (BGR) scaled to fit ``target``, aspect kept.
 
     The frame is resized in OpenCV first, so Qt only ever converts a view-sized
     image, not the full frame, and there is no full-size copy or smooth-scale
     per view per frame (#347). The pixmap owns its pixels.
+
+    ``dpr`` is the widget's device pixel ratio. The frame is fitted to the
+    screen's pixels, not the widget's logical ones, and the pixmap says so, so
+    Qt draws it one to one. On the bench's 1.25 screen a pixmap made at the
+    logical size was scaled again on every paint (#558).
     """
     if frame.ndim != 3 or frame.shape[2] != 3:
         raise ValueError("expected an (H, W, 3) BGR frame")
     height, width = frame.shape[:2]
-    size = fitted_size((width, height), target)
+    if target.isEmpty():
+        dpr = 1.0  # not laid out yet: the frame as it is
+    size = fitted_size((width, height), device_size(target, dpr))
     if size != (width, height):
         frame = _resized(np.ascontiguousarray(frame, dtype=np.uint8), size)
     image, _pixels = _wrap(frame)
     # BGR888 is never a pixmap's native format, so fromImage converts into the
     # pixmap's own memory: nothing here points at the numpy buffer afterwards.
-    return QPixmap.fromImage(image)
+    pixmap = QPixmap.fromImage(image)
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap

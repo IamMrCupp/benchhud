@@ -20,11 +20,15 @@ from benchhud.output.v4l2 import (
     V4L2_FORMAT_SIZE,
     V4L2_PIX_FMT_BGR24,
     V4L2_PIX_FMT_RGB24,
+    VIDIOC_DQEVENT,
     VIDIOC_S_FMT,
+    VIDIOC_SUBSCRIBE_EVENT,
     V4l2LoopbackSink,
     _LoopbackFd,
     open_loopback_device,
+    pack_usage_subscription,
     pack_v4l2_format,
+    unpack_usage_event,
     unpack_v4l2_format,
 )
 
@@ -311,6 +315,7 @@ class _FakeNode:
     def __init__(self, monkeypatch, answer) -> None:
         fcntl = pytest.importorskip("fcntl")
         self.asked: list[int] = []
+        self.subscribed: list[bytes] = []
         self._answer = answer
         self._read_fd, self.fd = os.pipe()
         self.closed = False
@@ -318,7 +323,11 @@ class _FakeNode:
         monkeypatch.setattr(fcntl, "ioctl", self._ioctl)
 
     def _ioctl(self, fd: int, request: int, payload: bytes) -> bytes:
-        assert (fd, request) == (self.fd, VIDIOC_S_FMT)
+        assert fd == self.fd
+        if request == VIDIOC_SUBSCRIBE_EVENT:
+            self.subscribed.append(bytes(payload))
+            return payload
+        assert request == VIDIOC_S_FMT
         width, height, wanted = unpack_v4l2_format(payload)
         self.asked.append(wanted)
         return pack_v4l2_format(width, height, self._answer(wanted))
@@ -380,5 +389,119 @@ def test_open_gives_up_on_a_node_with_neither_format(monkeypatch) -> None:
         with pytest.raises(RuntimeError, match="refused BGR24 and RGB24"):
             open_loopback_device("/dev/video10", 1280, 720)
         assert node.still_open() is False  # no leaked descriptor
+    finally:
+        node.cleanup()
+
+
+# --- who's reading (#558) ---------------------------------------------------
+
+
+def test_the_event_ioctls_match_videodev2() -> None:
+    """The numbers the kernel headers give: _IOW('V', 90, 32 bytes), _IOR('V', 89, 136)."""
+    assert VIDIOC_SUBSCRIBE_EVENT == 0x4020565A
+    assert VIDIOC_DQEVENT == 0x80885659
+
+
+def test_the_subscription_asks_for_the_reader_count_now_and_on_change() -> None:
+    payload = pack_usage_subscription()
+    assert len(payload) == 32
+    event_type, event_id, flags = struct.unpack_from("=3I", payload)
+    assert event_type == 0x08000000 + 0x08E00000 + 1  # V4L2_EVENT_PRI_CLIENT_USAGE
+    assert event_id == 0
+    assert flags == 1  # V4L2_EVENT_SUB_FL_SEND_INITIAL
+    assert payload[12:] == bytes(20)
+
+
+def _usage_event(count: int, event_type: int = 0x08000000 + 0x08E00000 + 1) -> bytes:
+    event = bytearray(136)
+    struct.pack_into("=I", event, 0, event_type)
+    struct.pack_into("=I", event, 8, count)  # the union starts 8-aligned
+    return bytes(event)
+
+
+def test_a_usage_event_gives_the_count_and_others_give_none() -> None:
+    assert unpack_usage_event(_usage_event(2)) == 2
+    assert unpack_usage_event(_usage_event(1, event_type=3)) is None  # a control event
+
+
+class _EventNode:
+    """A loopback fd's events: queued counts, POLLPRI while any wait."""
+
+    def __init__(self, monkeypatch, *, subscribe_fails: bool = False) -> None:
+        fcntl = pytest.importorskip("fcntl")
+        select = pytest.importorskip("select")
+        if not hasattr(select, "poll"):
+            pytest.skip("no poll() here")
+        self.queue: list[bytes] = []
+        self._subscribe_fails = subscribe_fails
+        node = self
+
+        class _Poll:
+            def register(self, fd: int, mask: int) -> None:
+                self.fd, self.mask = fd, mask
+
+            def poll(self, timeout: int) -> list[tuple[int, int]]:
+                assert timeout == 0  # never blocks the GUI thread
+                return [(self.fd, select.POLLPRI)] if node.queue else []
+
+        monkeypatch.setattr(fcntl, "ioctl", self._ioctl)
+        monkeypatch.setattr(select, "poll", _Poll)
+
+    def _ioctl(self, fd: int, request: int, payload) -> bytes:
+        if request == VIDIOC_SUBSCRIBE_EVENT:
+            if self._subscribe_fails:
+                raise OSError(22, "Invalid argument")  # an older v4l2loopback
+            return payload
+        assert request == VIDIOC_DQEVENT
+        payload[:] = self.queue.pop(0)
+        return payload
+
+
+def test_the_reader_count_follows_the_latest_event(monkeypatch) -> None:
+    node = _EventNode(monkeypatch)
+    device = _LoopbackFd(-1, V4L2_PIX_FMT_BGR24)
+    assert device.readers() is None  # nothing heard yet
+
+    node.queue.append(_usage_event(0))  # the initial count
+    assert device.readers() == 0
+    node.queue += [_usage_event(1), _usage_event(2), _usage_event(1)]
+    assert device.readers() == 1  # drained to the newest
+    assert node.queue == []
+    assert device.readers() == 1  # no news keeps the last count
+
+
+def test_a_module_without_the_event_cant_tell(monkeypatch) -> None:
+    _EventNode(monkeypatch, subscribe_fails=True)
+    device = _LoopbackFd(-1, V4L2_PIX_FMT_BGR24)
+    assert device.readers() is None
+
+
+def test_the_sink_passes_the_count_on_and_a_plain_device_cant_tell() -> None:
+    device = _FakeDevice(pixelformat=V4L2_PIX_FMT_BGR24)
+    sink = V4l2LoopbackSink("/dev/video10", 2, 2, device_factory=lambda d, w, h: device)
+    sink.send(np.zeros((2, 2, 3), dtype=np.uint8))
+    assert sink.readers() is None
+
+    device.readers = lambda: 3
+    assert sink.readers() == 3
+
+
+def test_a_node_never_written_counts_as_read() -> None:
+    """With exclusive_caps a node is offered for capture only once it's written:
+    holding back before then would keep every reader out for good."""
+    device = _FakeDevice(pixelformat=V4L2_PIX_FMT_BGR24)
+    device.readers = lambda: 0
+    sink = V4l2LoopbackSink("/dev/video10", 2, 2, device_factory=lambda d, w, h: device)
+    assert sink.readers() is None
+
+    sink.send(np.zeros((2, 2, 3), dtype=np.uint8))
+    assert sink.readers() == 0
+
+
+def test_open_subscribes_to_the_reader_count(monkeypatch) -> None:
+    node = _FakeNode(monkeypatch, answer=lambda wanted: wanted)
+    try:
+        open_loopback_device("/dev/video10", 1280, 720).close()
+        assert node.subscribed == [pack_usage_subscription()]
     finally:
         node.cleanup()

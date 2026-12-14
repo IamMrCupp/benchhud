@@ -12,25 +12,23 @@ from __future__ import annotations
 import cv2
 import numpy as np
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPainter, QPixmap, QResizeEvent, QShowEvent
+from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from benchhud.overlay.composite import RangeTracker, colorize
 from benchhud.shell.panel import Panel
-from benchhud.shell.qt_image import bgr_to_qimage
+from benchhud.shell.qt_image import bgr_to_fitted_pixmap
 from benchhud.thermal.analyze import hottest
 
 PAUSED_SUFFIX = "  (paused)"
 
 
-def _dimmed(pixmap: QPixmap) -> QPixmap:
-    out = QPixmap(pixmap.size())
-    out.fill(Qt.GlobalColor.black)
-    painter = QPainter(out)
-    painter.setOpacity(0.45)
-    painter.drawPixmap(0, 0, pixmap)
-    painter.end()
-    return out
+#: How bright a paused frame shows, of its own brightness.
+PAUSED_BRIGHTNESS = 0.45
+
+
+def _dimmed(heat: np.ndarray) -> np.ndarray:
+    return cv2.convertScaleAbs(heat, alpha=PAUSED_BRIGHTNESS)
 
 
 class ThermalPanel(Panel):
@@ -53,7 +51,9 @@ class ThermalPanel(Panel):
         self._auto = True
         # The panel is a full heat map: start the range at the cool end (#278).
         self._range = RangeTracker(low_percentile=1.0)
-        self._source_pixmap: QPixmap | None = None
+        # The colourised frame, at the camera's size; scaled to the view (in
+        # OpenCV, at the screen's pixels) only when it's drawn (#558).
+        self._heat: np.ndarray | None = None
         self._last_temps: np.ndarray | None = None
         self._paused = False
 
@@ -76,7 +76,7 @@ class ThermalPanel(Panel):
 
     @property
     def has_frame(self) -> bool:
-        return self._source_pixmap is not None
+        return self._heat is not None
 
     @property
     def last_temps(self) -> np.ndarray | None:
@@ -94,8 +94,7 @@ class ThermalPanel(Panel):
         self._last_temps = temps
         self._paused = False
         low, high = self._range.update(temps) if self._auto else (self._tmin, self._tmax)
-        heat = colorize(temps, low, high, self._colormap)
-        self._source_pixmap = QPixmap.fromImage(bgr_to_qimage(heat))
+        self._heat = colorize(temps, low, high, self._colormap)
         self._render()
 
         spot = hottest(temps)
@@ -120,7 +119,7 @@ class ThermalPanel(Panel):
         for a live one on the panel or in the composite.
         """
         self._last_temps = None
-        self._source_pixmap = None
+        self._heat = None
         self._view.clear()
         self._view.setText("No signal")
         self._readout.setText("max: —")
@@ -138,29 +137,20 @@ class ThermalPanel(Panel):
         if paused == self._paused:
             return
         self._paused = paused
-        if self._source_pixmap is not None:
+        if self._heat is not None:
             text = self._readout.text().removesuffix(PAUSED_SUFFIX)
             self._readout.setText(text + (PAUSED_SUFFIX if paused else ""))
             self._render()
 
     def _render(self) -> None:
         # A closed or tabbed-away dock draws nothing; showEvent catches it up (#347).
-        if self._source_pixmap is None or not self.isVisible():
+        if self._heat is None or not self.isVisible():
             return
-        pixmap = self._source_pixmap
-        if self._paused:
-            pixmap = _dimmed(pixmap)
-        target = self._view.size()
-        if target.isEmpty():
-            self._view.setPixmap(pixmap)
-        else:
-            self._view.setPixmap(
-                pixmap.scaled(
-                    target,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
+        heat = _dimmed(self._heat) if self._paused else self._heat
+        # OpenCV scales it, at the screen's pixels. Qt's smooth scale took four
+        # threads, and a pixmap at the logical size was scaled again to paint (#558).
+        view = self._view
+        view.setPixmap(bgr_to_fitted_pixmap(heat, view.size(), view.devicePixelRatioF()))
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

@@ -55,7 +55,10 @@ class ScopePanel(Panel):
         # A closed or tabbed-away dock draws nothing; showEvent catches it up (#347).
         if self._last_frame is None or not self.isVisible():
             return
-        self._view.setPixmap(bgr_to_fitted_pixmap(self._last_frame, self._view.size()))
+        view = self._view
+        view.setPixmap(
+            bgr_to_fitted_pixmap(self._last_frame, view.size(), view.devicePixelRatioF())
+        )
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

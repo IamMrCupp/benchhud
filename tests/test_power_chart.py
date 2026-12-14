@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from benchhud.instruments.telemetry import TelemetrySnapshot
 from benchhud.shell.power_chart import PowerChart
 
@@ -88,3 +90,43 @@ def test_the_reference_curve_is_trimmed_to_the_window(qtbot) -> None:
         chart.add_reading(5.0, 0.2, float(i))
     chart.set_reference([(0.0, 0.1), (25.0, 0.3), (40.0, 0.9)], t0=0.0)
     assert [(p.x(), p.y()) for p in chart.reference_series.points()] == [(25.0, 0.3)]
+
+
+def _count_refreshes(chart, monkeypatch) -> list[float]:
+    drawn: list[float] = []
+    refresh = chart._refresh
+
+    def counting() -> None:
+        refresh()
+        samples = chart.history.samples()
+        drawn.append(samples[-1].t if samples else -1.0)
+
+    monkeypatch.setattr(chart, "_refresh", counting)
+    return drawn
+
+
+def test_a_steady_reading_redraws_once_a_second_not_every_poll(qtbot, monkeypatch) -> None:
+    """An idle bench reads 0 V five times a second; redrawing each cost the GUI thread (#558)."""
+    chart = PowerChart()
+    qtbot.addWidget(chart)
+    drawn = _count_refreshes(chart, monkeypatch)
+
+    for i in range(11):  # 2 s at the 0.2 s poll
+        chart.add_reading(0.0, 0.0, t=i * 0.2)
+
+    assert drawn == pytest.approx([0.0, 1.0, 2.0])
+    assert len(chart.history) == 11  # every reading is still kept
+    assert chart.v_series.count() == 11  # and shown, as of the last redraw
+
+
+def test_a_change_redraws_at_once(qtbot, monkeypatch) -> None:
+    chart = PowerChart()
+    qtbot.addWidget(chart)
+    drawn = _count_refreshes(chart, monkeypatch)
+
+    chart.add_reading(0.0, 0.0, t=0.0)
+    chart.add_reading(0.0, 0.0, t=0.2)
+    chart.add_reading(12.0, 0.3, t=0.4)  # the output came on
+    chart.add_reading(12.0, 0.31, t=0.6)
+
+    assert drawn == pytest.approx([0.0, 0.4, 0.6])

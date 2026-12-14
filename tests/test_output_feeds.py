@@ -164,3 +164,40 @@ def test_a_feed_that_wont_open_is_named_in_the_warning(qtbot) -> None:
     window.thermal_panel.update_temps(_temps())
     window.render_composite()
     assert window.output_warning() == "thermal feed: /dev/video13 does not exist"
+
+
+def test_nothing_is_made_for_feeds_nobody_reads(qtbot, monkeypatch) -> None:
+    """Scaling and colouring frames for a node nobody reads cost ~12% of a core (#558)."""
+    from benchhud.shell import main_window as mw
+
+    window, sinks = _window(qtbot, _config())
+    window.thermal_panel.update_temps(_temps())
+    window.render_composite()  # opens the thermal feed
+    for device in ("/dev/video12", "/dev/video13"):
+        sinks[device].reader_count = 0
+        sinks[device].frames.clear()
+    coloured: list[object] = []
+    monkeypatch.setattr(mw, "thermal_frame", lambda *a, **k: coloured.append(a))
+
+    window.scope_panel.update_frame(_scope())
+    window.render_composite()
+
+    assert sinks["/dev/video12"].frames == [] and sinks["/dev/video13"].frames == []
+    assert sinks["/dev/video12"].holds and sinks["/dev/video13"].holds
+    assert coloured == []
+    assert sinks["/dev/video10"].frame_count >= 1  # the composite still goes out
+
+
+def test_a_reader_turning_up_gets_frames_on_the_next_render(qtbot) -> None:
+    window, sinks = _window(qtbot, _config())
+    window.thermal_panel.update_temps(_temps())
+    window.scope_panel.update_frame(_scope())
+    window.render_composite()
+    sinks["/dev/video12"].reader_count = 0
+    window.render_composite()
+    sent = sinks["/dev/video12"].frame_count
+
+    sinks["/dev/video12"].reader_count = 1
+    window.render_composite()
+
+    assert sinks["/dev/video12"].frame_count == sent + 1

@@ -45,6 +45,24 @@ class OutputSink(Protocol):
         ...
 
 
+def unread(sink: object) -> bool:
+    """Whether ``sink`` can tell that nobody is reading it right now (#558).
+
+    A sink with a ``readers()`` that says 0 is unread, and is told to ``hold()``
+    if it can, so it knows the frames stopping is on purpose. A sink that can't
+    tell (no ``readers()``, or None from it) counts as read: frames keep going,
+    as they always did. Nothing is composed or scaled for a node nobody reads,
+    and a reader that opens it gets fresh frames from the next tick.
+    """
+    probe = getattr(sink, "readers", None)
+    if probe is None or probe() != 0:
+        return False
+    hold = getattr(sink, "hold", None)
+    if hold is not None:
+        hold()
+    return True
+
+
 class FakeSink:
     """In-memory :class:`OutputSink` that records frames sent to it."""
 
@@ -52,6 +70,16 @@ class FakeSink:
         self._size = (width, height)
         self.frames: list[np.ndarray] = []
         self.closed = False
+        #: What :meth:`readers` answers: None (can't tell) unless a test sets it.
+        self.reader_count: int | None = None
+        #: Times :meth:`hold` was called.
+        self.holds = 0
+
+    def readers(self) -> int | None:
+        return self.reader_count
+
+    def hold(self) -> None:
+        self.holds += 1
 
     @property
     def size(self) -> tuple[int, int]:

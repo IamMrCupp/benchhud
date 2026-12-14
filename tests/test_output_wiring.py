@@ -270,3 +270,20 @@ def _failed(window: MainWindow) -> bool:
     except OSError:
         return True
     return False
+
+
+def test_an_unread_composite_node_gets_no_new_frames(qtbot) -> None:
+    """No reader on the main node: no resize and no copy for it (#558)."""
+    sink = FakeSink(64, 48)
+    sink.reader_count = 0
+    window = _window(qtbot, _enabled_config(64, 48))
+    window.start_output(lambda d, w, h: sink)
+
+    window.scope_panel.update_frame(np.full((48, 64, 3), 7, dtype=np.uint8))
+    window.render_composite()
+    assert sink.frame_count == 0
+    assert sink.holds == 1
+
+    sink.reader_count = 1
+    window.render_composite()
+    assert sink.frame_count == 1

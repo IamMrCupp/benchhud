@@ -181,3 +181,117 @@ def test_a_hidden_composite_view_draws_nothing_until_shown(qtbot) -> None:
     view.show()
     qtbot.waitExposed(view)
     _assert_quadrant_colours(view._label.pixmap().toImage())
+
+
+# --- the screen's own pixels (#558) ------------------------------------------
+
+
+def test_a_scaled_screen_gets_a_pixmap_at_its_own_pixels() -> None:
+    """At 1.25 a logical-size pixmap was smooth-scaled again on every paint (#558)."""
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+
+    pixmap = bgr_to_fitted_pixmap(frame, QSize(400, 300), dpr=1.25)
+
+    assert (pixmap.width(), pixmap.height()) == (500, 281)  # 400x300 is 500x375 on screen
+    assert pixmap.devicePixelRatio() == 1.25
+    shown = pixmap.deviceIndependentSize()
+    assert shown.width() == pytest.approx(400) and shown.height() == pytest.approx(224.8)
+
+
+def test_a_view_not_laid_out_yet_gets_the_frame_as_it_is() -> None:
+    pixmap = bgr_to_fitted_pixmap(np.zeros((48, 64, 3), dtype=np.uint8), QSize(), dpr=2.0)
+
+    assert (pixmap.width(), pixmap.height()) == (64, 48)
+    assert pixmap.devicePixelRatio() == 1.0
+
+
+def test_the_views_fit_frames_at_their_own_ratio(qtbot, monkeypatch) -> None:
+    """Each view hands its own device pixel ratio to the fit (#558)."""
+    from benchhud.shell import composite_view
+    from benchhud.shell.panels import scope as scope_module
+    from benchhud.shell.panels import thermal as thermal_module
+    from benchhud.shell.panels.thermal import ThermalPanel
+
+    asked: list[float] = []
+
+    def spy(frame, target, dpr=1.0):
+        asked.append(dpr)
+        return bgr_to_fitted_pixmap(frame, target, dpr)
+
+    for module in (scope_module, thermal_module, composite_view):
+        monkeypatch.setattr(module, "bgr_to_fitted_pixmap", spy)
+    scope, thermal, view = ScopePanel(), ThermalPanel(), CompositeView()
+    for widget, label in ((scope, scope._view), (thermal, thermal._view), (view, view._label)):
+        qtbot.addWidget(widget)
+        widget.resize(320, 240)
+        widget.show()
+        label.devicePixelRatioF = lambda: 2.0  # what Qt says on a 2x screen
+
+    scope.update_frame(np.zeros((480, 640, 3), dtype=np.uint8))
+    thermal.update_temps(np.full((192, 256), 30.0, dtype=np.float32))
+    view.show_frame(np.zeros((480, 640, 3), dtype=np.uint8))
+
+    assert asked[-3:] == [2.0, 2.0, 2.0]
+
+
+_CLICK_ON_A_2X_SCREEN = """
+import numpy as np
+from PySide6.QtCore import QPointF
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from benchhud.shell.composite_view import CompositeView
+view = CompositeView()
+view.resize(400, 300)
+view.show()
+app.processEvents()
+view.show_frame(np.zeros((360, 640, 3), dtype=np.uint8))
+label = view._label
+pixmap = label.pixmap()
+shown = pixmap.deviceIndependentSize()
+left = (label.width() - shown.width()) / 2
+top = (label.height() - shown.height()) / 2
+x, y = view.frame_point(QPointF(left + shown.width() / 2, top + shown.height() / 4))
+print(label.devicePixelRatioF(), pixmap.width(), pixmap.devicePixelRatio(), x, y)
+"""
+
+
+def test_a_click_maps_to_the_frame_on_a_2x_screen() -> None:
+    """Calibration clicks still land right when the pixmap is in the screen's pixels.
+
+    A real 2x screen needs the scale set before Qt starts, so this runs apart.
+    """
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_SCALE_FACTOR": "2"}
+    out = subprocess.run(
+        [sys.executable, "-c", _CLICK_ON_A_2X_SCREEN],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    ratio, width, pixmap_ratio, x, y = (float(v) for v in out.stdout.split()[-5:])
+
+    assert ratio == 2.0 and pixmap_ratio == 2.0
+    assert width == 800  # 400 logical pixels wide, drawn at the screen's 800
+    assert x == pytest.approx(320, abs=3) and y == pytest.approx(90, abs=3)
+
+
+def test_a_paused_thermal_frame_shows_dimmed(qtbot) -> None:
+    from benchhud.shell.panels.thermal import PAUSED_BRIGHTNESS, ThermalPanel
+
+    panel = ThermalPanel()
+    qtbot.addWidget(panel)
+    panel.resize(256, 230)
+    panel.show()
+    panel.set_style(auto_range=False, tmin=0.0, tmax=100.0, colormap=0)
+    panel.update_temps(np.full((192, 256), 100.0, dtype=np.float32))  # the top of the map
+    lit = panel._view.pixmap().toImage().pixelColor(5, 5).lightness()
+
+    panel.set_paused(True)
+    dim = panel._view.pixmap().toImage().pixelColor(5, 5).lightness()
+
+    assert dim == pytest.approx(lit * PAUSED_BRIGHTNESS, abs=3)
