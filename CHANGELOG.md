@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.6](https://github.com/IamMrCupp/benchhud/compare/v0.37.5...v0.37.6) (2026-12-14)
+
+
+### Bug Fixes
+
+* **hud:** cut idle CPU — no pool spin, no paint-time rescale, nothing made for unread nodes ([2647864](https://github.com/IamMrCupp/benchhud/commit/2647864112dc2ddc4d04b7aa2e59e6fc497329a5))
+* **hud:** cut idle CPU — no pool spin, no paint-time rescale, nothing made for unread nodes ([0b905a8](https://github.com/IamMrCupp/benchhud/commit/0b905a863f1781eaea620a448fcf7f98ab98fbed))
+
 ## [0.37.5](https://github.com/IamMrCupp/benchhud/compare/v0.37.4...v0.37.5) (2026-12-13)
 
 
