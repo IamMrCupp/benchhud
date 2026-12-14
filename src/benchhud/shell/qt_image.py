@@ -68,6 +68,36 @@ def device_size(target: QSize, dpr: float) -> QSize:
     return QSize(round(target.width() * dpr), round(target.height() * dpr))
 
 
+def _whole_step(dpr: float) -> int:
+    """The smallest run of logical pixels that is a whole number of device pixels.
+
+    4 at 1.25, 2 at 1.5, 1 at 1 or 2. 1 when there's none up to 8 (a ratio
+    like 1.33): the size is then as close as it gets.
+    """
+    for step in range(1, 9):
+        if abs(step * dpr - round(step * dpr)) < 1e-6:
+            return step
+    return 1
+
+
+def whole_logical(size: tuple[int, int], dpr: float) -> tuple[int, int]:
+    """``size`` (device pixels) trimmed so it's a whole number of logical pixels.
+
+    QLabel keeps a pixmap's logical size in whole pixels and asks for it back at
+    the screen's ratio. At 1.25 a 1328x747 pixmap is 1062.4x597.6 logical, comes
+    back asked for as 1328x748, and is smooth-scaled to that on every paint
+    (#558). Trimming each side by under a step's worth keeps it exact.
+    """
+    if dpr == 1.0:
+        return size
+    step = _whole_step(dpr)
+    out = []
+    for device in size:
+        logical = max(step, int(device / dpr + 1e-6) // step * step)
+        out.append(max(1, round(logical * dpr)))
+    return out[0], out[1]
+
+
 def bgr_to_fitted_pixmap(frame: np.ndarray, target: QSize, dpr: float = 1.0) -> QPixmap:
     """A pixmap of ``frame`` (BGR) scaled to fit ``target``, aspect kept.
 
@@ -85,7 +115,7 @@ def bgr_to_fitted_pixmap(frame: np.ndarray, target: QSize, dpr: float = 1.0) -> 
     height, width = frame.shape[:2]
     if target.isEmpty():
         dpr = 1.0  # not laid out yet: the frame as it is
-    size = fitted_size((width, height), device_size(target, dpr))
+    size = whole_logical(fitted_size((width, height), device_size(target, dpr)), dpr)
     if size != (width, height):
         frame = _resized(np.ascontiguousarray(frame, dtype=np.uint8), size)
     image, _pixels = _wrap(frame)
