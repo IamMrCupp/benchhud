@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.8](https://github.com/IamMrCupp/benchhud/compare/v0.37.7...v0.37.8) (2026-12-14)
+
+
+### Performance
+
+* **hud:** draw the composite view on the GPU, QLabel as the fallback ([ff30e0b](https://github.com/IamMrCupp/benchhud/commit/ff30e0baf54abeb14f46d38b6996d69e3145dc87))
+* **hud:** draw the composite view on the GPU, QLabel as the fallback ([5afa64f](https://github.com/IamMrCupp/benchhud/commit/5afa64f19ae62df5c2d3c3da0d93f8cdb5e4606c))
+
 ## [0.37.7](https://github.com/IamMrCupp/benchhud/compare/v0.37.6...v0.37.7) (2026-12-14)
 
 

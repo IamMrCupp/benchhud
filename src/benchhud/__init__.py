@@ -7,7 +7,7 @@ and drives live board-repair diagnosis on stream.
 
 import os as _os
 
-__version__ = "0.37.7"  # x-release-please-version
+__version__ = "0.37.8"  # x-release-please-version
 
 #: OpenCV's thread pool spins between jobs: a worker that runs out of work
 #: busy-waits (yielding) for the next one, and the caller busy-waits for the
