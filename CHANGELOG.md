@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.38.0](https://github.com/IamMrCupp/benchhud/compare/v0.37.10...v0.38.0) (2026-12-19)
+
+
+### Features
+
+* **jobs:** edit a job note after it's added ([a01aaff](https://github.com/IamMrCupp/benchhud/commit/a01aaff5c7e59deafd9d68c9711aa7eb56024b0f))
+
+
+### Bug Fixes
+
+* **jobs:** one note edit at a time, so a second can't drop what's typed ([04242e1](https://github.com/IamMrCupp/benchhud/commit/04242e197ab0adb6bafb940a446249cc8d579361))
+
 ## [0.37.10](https://github.com/IamMrCupp/benchhud/compare/v0.37.9...v0.37.10) (2026-12-14)
 
 
