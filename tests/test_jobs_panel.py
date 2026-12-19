@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from PySide6.QtCore import Qt
 
 from benchhud.jobs.store import JobStatus, JobStore
 from benchhud.shell.main_window import MainWindow
@@ -197,3 +198,243 @@ def test_history_hint_uses_model_basis_without_serial(qtbot, store) -> None:
     panel.select_job(b.id)
 
     assert "model" in panel.history_label.text()
+
+
+# --- editing a note (#599) ----------------------------------------------------
+
+
+def _panel_with_notes(qtbot, store, *texts: str):
+    job = store.create_job("board")
+    notes = [store.add_note(job.id, text) for text in texts]
+    panel = JobsPanel(store)
+    qtbot.addWidget(panel)
+    panel.select_job(job.id)
+    return panel, job, notes
+
+
+def test_a_note_can_be_edited_and_saved_in_place(qtbot, store) -> None:
+    panel, job, (first, _second) = _panel_with_notes(
+        qtbot, store, "measured 0.5 oh", "replaced U3300"
+    )
+
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    assert panel.editing_note_id() == first.id
+    assert panel.note_edit.text() == "measured 0.5 oh"  # the bare text, not the time
+    assert panel.add_note_button.text() == "Save note"
+
+    panel.note_edit.setText("measured 0.5 ohm on PP3V3")
+    panel.add_note()  # Enter and the button both go through here
+
+    assert [n.text for n in store.list_notes(job.id)] == [
+        "measured 0.5 ohm on PP3V3",
+        "replaced U3300",
+    ]
+    assert store.list_notes(job.id)[0].created_at == first.created_at
+    assert panel.notes_list.count() == 2
+    assert "measured 0.5 ohm on PP3V3" in panel.notes_list.item(0).text()
+    assert panel.editing_note_id() is None
+    assert panel.add_note_button.text() == "Add note"
+    assert panel.note_edit.text() == ""
+    assert panel.notes_list.currentRow() == 0  # the edited note stays selected
+
+
+def test_double_clicking_a_note_starts_an_edit(qtbot, store) -> None:
+    panel, _job, (_first, second) = _panel_with_notes(qtbot, store, "one", "two")
+    panel.notes_list.itemDoubleClicked.emit(panel.notes_list.item(1))
+    assert panel.editing_note_id() == second.id
+    assert panel.note_edit.text() == "two"
+
+
+def test_the_edit_button_needs_a_selected_note(qtbot, store) -> None:
+    panel, job, _notes = _panel_with_notes(qtbot, store, "one")
+    other = store.create_job("other board")
+    panel.refresh_jobs()
+    panel.select_job(job.id)
+    assert not panel.edit_note_button.isEnabled()
+    panel.notes_list.setCurrentRow(0)
+    assert panel.edit_note_button.isEnabled()
+    panel.notes_list.setCurrentRow(-1)
+    assert not panel.edit_note_button.isEnabled()
+    panel.notes_list.setCurrentRow(0)
+    panel.select_job(other.id)  # no notes there
+    assert not panel.edit_note_button.isEnabled()
+
+
+def test_cancel_keeps_the_note_and_brings_back_the_draft(qtbot, store) -> None:
+    panel, job, _notes = _panel_with_notes(qtbot, store, "one")
+    panel.note_edit.setText("half a new note")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("changed my mind")
+
+    panel.cancel_note_edit()
+
+    assert [n.text for n in store.list_notes(job.id)] == ["one"]
+    assert panel.note_edit.text() == "half a new note"
+    assert panel.add_note_button.text() == "Add note"
+
+
+def test_saving_an_edit_brings_back_the_draft(qtbot, store) -> None:
+    panel, job, _notes = _panel_with_notes(qtbot, store, "one")
+    panel.note_edit.setText("half a new note")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("one, fixed")
+    panel.add_note()
+
+    assert [n.text for n in store.list_notes(job.id)] == ["one, fixed"]  # no extra note
+    assert panel.note_edit.text() == "half a new note"
+
+
+def test_escape_in_the_note_field_cancels_an_edit(qtbot, store) -> None:
+    panel, job, _notes = _panel_with_notes(qtbot, store, "one")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("typo'd edit")
+
+    qtbot.keyClick(panel.note_edit, Qt.Key.Key_Escape)
+
+    assert panel.editing_note_id() is None
+    assert [n.text for n in store.list_notes(job.id)] == ["one"]
+    assert panel.note_edit.text() == ""
+    assert panel.add_note_button.text() == "Add note"
+
+
+def test_an_empty_edit_saves_nothing(qtbot, store) -> None:
+    panel, job, (note,) = _panel_with_notes(qtbot, store, "one")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("   ")
+    panel.add_note()
+
+    assert [n.text for n in store.list_notes(job.id)] == ["one"]
+    assert panel.editing_note_id() == note.id  # still editing, nothing lost
+
+
+def test_picking_another_job_ends_the_edit(qtbot, store) -> None:
+    panel, first_job, _notes = _panel_with_notes(qtbot, store, "one")
+    other = store.create_job("other board")
+    panel.refresh_jobs()
+    panel.select_job(first_job.id)
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+
+    panel.select_job(other.id)
+
+    assert panel.editing_note_id() is None
+    panel.note_edit.setText("for the other board")
+    panel.add_note()
+    assert [n.text for n in store.list_notes(other.id)] == ["for the other board"]
+    assert [n.text for n in store.list_notes(first_job.id)] == ["one"]
+
+
+def test_saving_the_job_fields_keeps_the_edit_going(qtbot, store) -> None:
+    panel, _job, (note,) = _panel_with_notes(qtbot, store, "one")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("one, half fixed")
+
+    panel.serial_edit.setText("SN-42")
+    panel.save_current()  # reloads the list and the same job
+
+    assert panel.editing_note_id() == note.id
+    assert panel.note_edit.text() == "one, half fixed"
+
+
+def test_a_second_edit_waits_for_the_first(qtbot, store) -> None:
+    """Starting another edit mid-edit would drop the text being typed."""
+    panel, _job, (first, _second) = _panel_with_notes(qtbot, store, "one", "two")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("one, half fixed")
+    assert not panel.edit_note_button.isEnabled()
+
+    panel.notes_list.setCurrentRow(1)
+    assert not panel.edit_note_button.isEnabled()
+    panel.notes_list.itemDoubleClicked.emit(panel.notes_list.item(1))
+    panel.edit_selected_note()
+
+    assert panel.editing_note_id() == first.id
+    assert panel.note_edit.text() == "one, half fixed"
+    panel.cancel_note_edit()
+    assert panel.edit_note_button.isEnabled()  # row 1 is still selected
+
+
+def test_a_note_added_elsewhere_mid_edit_doesnt_move_the_edit(qtbot, store) -> None:
+    """The flash, minipro and capture paths add a note and refresh the list."""
+    panel, job, (first,) = _panel_with_notes(qtbot, store, "one")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("one, fixed")
+
+    store.add_note(job.id, "flashed W25Q64: verify OK")
+    panel.refresh_notes()
+    panel.add_note()
+
+    assert [n.text for n in store.list_notes(job.id)] == [
+        "one, fixed",
+        "flashed W25Q64: verify OK",
+    ]
+    assert first.id == store.list_notes(job.id)[0].id
+
+
+def test_job_set_from_the_cli_keeps_the_edit_going(qtbot, store) -> None:
+    """`benchhud job set` on this job or another, with or without a list reload."""
+    panel, job, (note,) = _panel_with_notes(qtbot, store, "one")
+    elsewhere = store.create_job("other board")  # not in the panel's list yet
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("one, half fixed")
+
+    panel.update_job_fields(job.id, serial="SN-1")
+    panel.update_job_fields(elsewhere.id, serial="SN-2")
+
+    assert panel.selected_job_id() == job.id
+    assert panel.editing_note_id() == note.id
+    assert panel.note_edit.text() == "one, half fixed"
+
+
+def _field_keeps_escape(panel) -> bool:
+    """Whether the note field takes Escape ahead of any shortcut.
+
+    Qt sends the focused widget a ShortcutOverride first and only fires a
+    shortcut when that comes back ignored. The offscreen platform never makes
+    a window active, so the window's own shortcut can't be driven here.
+    """
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QApplication
+
+    event = QKeyEvent(
+        QEvent.Type.ShortcutOverride, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+    )
+    event.ignore()
+    QApplication.sendEvent(panel.note_edit, event)
+    return event.isAccepted()
+
+
+def test_escape_while_editing_a_note_stays_in_the_panel(qtbot, store) -> None:
+    """The window's Escape (cancel calibration) doesn't fire mid-edit, and still
+    can otherwise: a second Escape shortcut would make both ambiguous."""
+    panel, _job, _notes = _panel_with_notes(qtbot, store, "one")
+    assert not _field_keeps_escape(panel)
+
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    assert _field_keeps_escape(panel)
+
+    panel.cancel_note_edit()
+    assert not _field_keeps_escape(panel)
+
+
+def test_the_window_has_one_escape_shortcut(qtbot, store) -> None:
+    """The panel leaves Escape to the window's one shortcut (see above)."""
+    from PySide6.QtGui import QKeySequence, QShortcut
+
+    window = MainWindow(job_store=store)
+    qtbot.addWidget(window)
+    escapes = [
+        s for s in window.findChildren(QShortcut) if s.key() == QKeySequence(Qt.Key.Key_Escape)
+    ]
+    assert len(escapes) == 1

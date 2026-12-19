@@ -217,3 +217,31 @@ def test_find_related_ignores_blank_device_and_serial(store) -> None:
     store.create_job("y")  # unrelated
 
     assert store.find_related(store.get_job(blank1.id)) == []
+
+
+def test_update_note_changes_only_the_text(store) -> None:
+    """#599: an edit keeps the note's time, place in the timeline and attachment."""
+    job = store.create_job("board")
+    first = store.add_note(job.id, "measured 0.5 oh", attachment="/tmp/capture.png")
+    store.add_note(job.id, "replaced U3300")
+
+    updated = store.update_note(first.id, "measured 0.5 ohm on PP3V3")
+
+    assert updated is not None
+    assert updated.text == "measured 0.5 ohm on PP3V3"
+    assert (updated.id, updated.created_at, updated.attachment) == (
+        first.id,
+        first.created_at,
+        "/tmp/capture.png",
+    )
+    assert [n.text for n in store.list_notes(job.id)] == [
+        "measured 0.5 ohm on PP3V3",
+        "replaced U3300",
+    ]
+
+
+def test_update_note_that_is_gone_returns_none(store) -> None:
+    job = store.create_job("board")
+    note = store.add_note(job.id, "note")
+    store.delete_job(job.id)
+    assert store.update_note(note.id, "edited") is None
