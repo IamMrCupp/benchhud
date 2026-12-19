@@ -297,6 +297,8 @@ def test_escape_in_the_note_field_cancels_an_edit(qtbot, store) -> None:
 
     assert panel.editing_note_id() is None
     assert [n.text for n in store.list_notes(job.id)] == ["one"]
+    assert panel.note_edit.text() == ""
+    assert panel.add_note_button.text() == "Add note"
 
 
 def test_an_empty_edit_saves_nothing(qtbot, store) -> None:
@@ -336,6 +338,59 @@ def test_saving_the_job_fields_keeps_the_edit_going(qtbot, store) -> None:
     panel.serial_edit.setText("SN-42")
     panel.save_current()  # reloads the list and the same job
 
+    assert panel.editing_note_id() == note.id
+    assert panel.note_edit.text() == "one, half fixed"
+
+
+def test_a_second_edit_waits_for_the_first(qtbot, store) -> None:
+    """Starting another edit mid-edit would drop the text being typed."""
+    panel, _job, (first, _second) = _panel_with_notes(qtbot, store, "one", "two")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("one, half fixed")
+    assert not panel.edit_note_button.isEnabled()
+
+    panel.notes_list.setCurrentRow(1)
+    assert not panel.edit_note_button.isEnabled()
+    panel.notes_list.itemDoubleClicked.emit(panel.notes_list.item(1))
+    panel.edit_selected_note()
+
+    assert panel.editing_note_id() == first.id
+    assert panel.note_edit.text() == "one, half fixed"
+    panel.cancel_note_edit()
+    assert panel.edit_note_button.isEnabled()  # row 1 is still selected
+
+
+def test_a_note_added_elsewhere_mid_edit_doesnt_move_the_edit(qtbot, store) -> None:
+    """The flash, minipro and capture paths add a note and refresh the list."""
+    panel, job, (first,) = _panel_with_notes(qtbot, store, "one")
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("one, fixed")
+
+    store.add_note(job.id, "flashed W25Q64: verify OK")
+    panel.refresh_notes()
+    panel.add_note()
+
+    assert [n.text for n in store.list_notes(job.id)] == [
+        "one, fixed",
+        "flashed W25Q64: verify OK",
+    ]
+    assert first.id == store.list_notes(job.id)[0].id
+
+
+def test_job_set_from_the_cli_keeps_the_edit_going(qtbot, store) -> None:
+    """`benchhud job set` on this job or another, with or without a list reload."""
+    panel, job, (note,) = _panel_with_notes(qtbot, store, "one")
+    elsewhere = store.create_job("other board")  # not in the panel's list yet
+    panel.notes_list.setCurrentRow(0)
+    panel.edit_selected_note()
+    panel.note_edit.setText("one, half fixed")
+
+    panel.update_job_fields(job.id, serial="SN-1")
+    panel.update_job_fields(elsewhere.id, serial="SN-2")
+
+    assert panel.selected_job_id() == job.id
     assert panel.editing_note_id() == note.id
     assert panel.note_edit.text() == "one, half fixed"
 

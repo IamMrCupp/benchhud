@@ -390,16 +390,17 @@ class JobsPanel(Panel):
 
     def _edit_note_item(self, item: QListWidgetItem) -> None:
         note_id = item.data(Qt.ItemDataRole.UserRole)
-        if note_id is None:
+        # One edit at a time: starting another would drop what's typed in this one.
+        if note_id is None or self._editing_note is not None:
             return
-        if self._editing_note is None:
-            # A note typed but not added yet comes back after the edit.
-            self._note_draft = self.note_edit.text()
+        # A note typed but not added yet comes back after the edit.
+        self._note_draft = self.note_edit.text()
         self._editing_note = int(note_id)
         self._editing_job = self.selected_job_id()
         self.note_edit.setText(item.data(_NOTE_TEXT_ROLE))
         self.note_edit.setPlaceholderText(_EDIT_PLACEHOLDER)
         self.add_note_button.setText("Save note")
+        self._update_edit_button()
         self.note_edit.setFocus()
         self.note_edit.selectAll()
 
@@ -427,6 +428,7 @@ class JobsPanel(Panel):
         self._note_draft = ""
         self.note_edit.setPlaceholderText(_ADD_PLACEHOLDER)
         self.add_note_button.setText("Add note")
+        self._update_edit_button()
 
     def _select_note(self, note_id: int) -> None:
         for row in range(self.notes_list.count()):
@@ -436,7 +438,9 @@ class JobsPanel(Panel):
                 return
 
     def _update_edit_button(self) -> None:
-        self.edit_note_button.setEnabled(self.notes_list.currentItem() is not None)
+        self.edit_note_button.setEnabled(
+            self._editing_note is None and self.notes_list.currentItem() is not None
+        )
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Escape in the note field ends an edit, ahead of the window's Escape."""
