@@ -347,6 +347,25 @@ class JobStore:
             attachment=attachment,
         )
 
+    def update_note(self, note_id: int, text: str) -> JobNote | None:
+        """Replace a note's text (#599); ``None`` when the note is gone.
+
+        Only the text changes: the note keeps its time, its place in the
+        timeline and its attachment.
+        """
+        cur = self._conn.execute("UPDATE job_notes SET text = ? WHERE id = ?", (text, note_id))
+        self._conn.commit()
+        if cur.rowcount == 0:
+            return None
+        row = self._conn.execute("SELECT * FROM job_notes WHERE id = ?", (note_id,)).fetchone()
+        return JobNote(
+            id=row["id"],
+            job_id=row["job_id"],
+            created_at=row["created_at"],
+            text=row["text"],
+            attachment=row["attachment"],
+        )
+
     def list_notes(self, job_id: int) -> list[JobNote]:
         """Notes for a job, oldest first (a timeline)."""
         rows = self._conn.execute(

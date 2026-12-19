@@ -16,7 +16,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -64,6 +65,17 @@ def _short_stamp(iso: str) -> str:
     return iso[:16].replace("T", " ")
 
 
+_ADD_PLACEHOLDER = "Add a note…"
+_EDIT_PLACEHOLDER = "Edit the note — Enter saves, Esc cancels"
+
+#: Where a note row keeps its bare text, without the time in front.
+_NOTE_TEXT_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+def _is_escape(event: QEvent) -> bool:
+    return isinstance(event, QKeyEvent) and event.key() == Qt.Key.Key_Escape
+
+
 def _row_text(job: Job) -> str:
     """A job's line in the list: ``#12  MacBook Pro — open``."""
     return f"#{job.id}  {job.device} — {job.status}"
@@ -107,6 +119,10 @@ class JobsPanel(Panel):
         self._open_schematic = open_schematic
         self._board_files: list[BoardFile] = []
         self._schematic_files: list[BoardFile] = []
+        # The note being edited (#599), and what was in the field before.
+        self._editing_note: int | None = None
+        self._editing_job: int | None = None
+        self._note_draft = ""
         # What the store already has, so restoring it at start isn't a write.
         try:
             self._remembered_job: int | None = store.selected_job_id()
@@ -196,12 +212,21 @@ class JobsPanel(Panel):
     def _build_notes(self) -> QWidget:
         self.notes_list = QListWidget()
         self.notes_list.setMinimumHeight(80)
+        self.notes_list.itemDoubleClicked.connect(self._edit_note_item)
+        self.notes_list.currentItemChanged.connect(lambda *_: self._update_edit_button())
         self.note_edit = QLineEdit()
-        self.note_edit.setPlaceholderText("Add a note…")
+        self.note_edit.setPlaceholderText(_ADD_PLACEHOLDER)
         self.note_edit.returnPressed.connect(self.add_note)
         self.note_edit.setMinimumWidth(60)
+        # Escape leaves an edit. The window's own Escape (cancel calibration)
+        # still gets the key whenever no note is being edited.
+        self.note_edit.installEventFilter(self)
         self.add_note_button = QPushButton("Add note")
         self.add_note_button.clicked.connect(self.add_note)
+        self.edit_note_button = QPushButton("Edit note")
+        self.edit_note_button.setToolTip("Change the selected note's text (or double-click it)")
+        self.edit_note_button.clicked.connect(self.edit_selected_note)
+        self.edit_note_button.setEnabled(False)
         self.capture_button = QPushButton("Capture bench")
         self.capture_button.setToolTip(
             "Attach the current scope + thermal frames and live meter readings"
@@ -213,6 +238,7 @@ class JobsPanel(Panel):
         row.addWidget(self.add_note_button)
         # Its own row: beside the note field it made the panel wider than the dock.
         capture_row = QHBoxLayout()
+        capture_row.addWidget(self.edit_note_button)
         capture_row.addStretch(1)
         capture_row.addWidget(self.capture_button)
 
@@ -339,7 +365,13 @@ class JobsPanel(Panel):
         self.select_job(job_id)
 
     def add_note(self) -> None:
-        """Append a note to the selected job (ignored when empty/none selected)."""
+        """Append a note to the selected job (ignored when empty/none selected).
+
+        While a note is being edited, this saves that note instead (#599).
+        """
+        if self._editing_note is not None:
+            self.save_note_edit()
+            return
         job_id = self.selected_job_id()
         text = self.note_edit.text().strip()
         if job_id is None or not text:
@@ -347,6 +379,75 @@ class JobsPanel(Panel):
         self._store.add_note(job_id, text)
         self.note_edit.clear()
         self.refresh_notes()
+
+    # --- editing a note (#599) ---------------------------------------------
+
+    def edit_selected_note(self) -> None:
+        """Put the selected note's text in the note field to change it."""
+        item = self.notes_list.currentItem()
+        if item is not None:
+            self._edit_note_item(item)
+
+    def _edit_note_item(self, item: QListWidgetItem) -> None:
+        note_id = item.data(Qt.ItemDataRole.UserRole)
+        if note_id is None:
+            return
+        if self._editing_note is None:
+            # A note typed but not added yet comes back after the edit.
+            self._note_draft = self.note_edit.text()
+        self._editing_note = int(note_id)
+        self._editing_job = self.selected_job_id()
+        self.note_edit.setText(item.data(_NOTE_TEXT_ROLE))
+        self.note_edit.setPlaceholderText(_EDIT_PLACEHOLDER)
+        self.add_note_button.setText("Save note")
+        self.note_edit.setFocus()
+        self.note_edit.selectAll()
+
+    def editing_note_id(self) -> int | None:
+        return self._editing_note
+
+    def save_note_edit(self) -> None:
+        """Write the edited text over the note. An empty field saves nothing."""
+        note_id = self._editing_note
+        text = self.note_edit.text().strip()
+        if note_id is None or not text:
+            return
+        self._store.update_note(note_id, text)
+        self.cancel_note_edit()
+        self.refresh_notes()
+        self._select_note(note_id)
+
+    def cancel_note_edit(self) -> None:
+        """Back to adding notes, with whatever was typed before the edit."""
+        if self._editing_note is None:
+            return
+        self._editing_note = None
+        self._editing_job = None
+        self.note_edit.setText(self._note_draft)
+        self._note_draft = ""
+        self.note_edit.setPlaceholderText(_ADD_PLACEHOLDER)
+        self.add_note_button.setText("Add note")
+
+    def _select_note(self, note_id: int) -> None:
+        for row in range(self.notes_list.count()):
+            item = self.notes_list.item(row)
+            if item.data(Qt.ItemDataRole.UserRole) == note_id:
+                self.notes_list.setCurrentItem(item)
+                return
+
+    def _update_edit_button(self) -> None:
+        self.edit_note_button.setEnabled(self.notes_list.currentItem() is not None)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Escape in the note field ends an edit, ahead of the window's Escape."""
+        if watched is self.note_edit and self._editing_note is not None:
+            if event.type() == QEvent.Type.ShortcutOverride and _is_escape(event):
+                event.accept()  # the field takes the key, not the shortcut
+                return True
+            if event.type() == QEvent.Type.KeyPress and _is_escape(event):
+                self.cancel_note_edit()
+                return True
+        return super().eventFilter(watched, event)
 
     def capture_bench(self) -> None:
         """Attach the current scope/thermal frames + meter readings to the job."""
@@ -400,7 +501,10 @@ class JobsPanel(Panel):
         if job_id is None:
             return
         for note in self._store.list_notes(job_id):
-            self.notes_list.addItem(f"{_short_stamp(note.created_at)}  {note.text}")
+            item = QListWidgetItem(f"{_short_stamp(note.created_at)}  {note.text}")
+            item.setData(Qt.ItemDataRole.UserRole, note.id)
+            item.setData(_NOTE_TEXT_ROLE, note.text)
+            self.notes_list.addItem(item)
 
     def _selection_changed(self) -> None:
         """A row was picked, by a click, the CLI or a restore."""
@@ -462,6 +566,12 @@ class JobsPanel(Panel):
 
     def _load_selected(self) -> None:
         job_id = self.selected_job_id()
+        # An edit belongs to the job it started on. A reload of the same job
+        # (its fields saved, a `benchhud job` command) leaves it going. So does
+        # the empty moment in the middle of a reload, before the job is
+        # selected again.
+        if job_id is not None and job_id != self._editing_job:
+            self.cancel_note_edit()
         job = self._store.get_job(job_id) if job_id is not None else None
         if job is None:
             for edit in (self.device_edit, self.serial_edit, self.customer_edit):
