@@ -154,3 +154,18 @@ def test_a_calibration_click_is_in_the_scopes_own_pixels(qtbot, monkeypatch) -> 
     window._calibration = []
     window.calibration_click(640.0, 360.0)  # the middle of the 720p composite
     assert window._calibration[0].scope == pytest.approx((960.0, 540.0))  # the scope's middle
+
+
+def test_side_by_side_sizes_the_shrink_for_the_whole_composite(qtbot) -> None:
+    """Scope plus thermal beside it (#602): the shrink sees the wide frame, not the scope."""
+    from benchhud.overlay.composite import OverlayMode
+
+    window, shown = _window(qtbot)
+    window.controls_panel.mode_combo.setCurrentText(OverlayMode.SIDE_BY_SIDE.value)
+    asked: list = []
+    window._compose_scale_for = lambda size: asked.append(size) or 0.5
+    window.scope_panel.update_frame(_scope())
+    window.thermal_panel.update_temps(np.full((192, 256), 30.0, dtype=np.float32))
+    window.render_composite()
+    assert asked[-1] == (1920 + 1440, 1080)  # 256x192 at 1080 high is 1440 wide
+    assert shown[-1].shape == (540, 960 + 720, 3)

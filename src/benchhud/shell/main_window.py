@@ -1651,7 +1651,13 @@ class MainWindow(QMainWindow):
         # after this costs per pixel. Snapshots still use the full frame.
         self._compose_scale = live_scale
         if scope is not None:
-            k = self._compose_scale_for(full_size)
+            sized_for = full_size
+            if temps is not None and self._side_by_side():
+                # The composite is the scope plus the thermal beside it (#602):
+                # size the shrink for the whole of that, not the scope alone.
+                rows, cols = temps.shape[:2]
+                sized_for = (full_size[0] + round(full_size[1] * cols / rows), full_size[1])
+            k = self._compose_scale_for(sized_for)
             if k < live_scale * 0.9:  # never up, and not for the last few percent
                 small = (max(1, round(full_size[0] * k)), max(1, round(full_size[1] * k)))
                 scope = cv2.resize(scope, small, interpolation=cv2.INTER_AREA)
@@ -1693,6 +1699,9 @@ class MainWindow(QMainWindow):
         # The registration is in full-frame pixels; carry it to the smaller frame.
         placed = transform.for_scaled_frame(self._compose_scale)
         self._show_composite(compose(scope, temps, placed, settings, marker))
+
+    def _side_by_side(self) -> bool:
+        return self.controls_panel.current_settings().mode is OverlayMode.SIDE_BY_SIDE
 
     def _compose_scale_for(self, scope_size: tuple[int, int]) -> float:
         """How far the scope can shrink before composing: to the larger of the
@@ -1831,8 +1840,7 @@ class MainWindow(QMainWindow):
         x, y = x / self._compose_scale, y / self._compose_scale
         # Side by side (#602) the thermal is right of the scope: a click there
         # isn't on the scope, so it can't place the tip.
-        side = self.controls_panel.current_settings().mode is OverlayMode.SIDE_BY_SIDE
-        if side and x >= full_size_of(scope, self._scope_source)[0]:
+        if self._side_by_side() and x >= full_size_of(scope, self._scope_source)[0]:
             panel.show_calibration("Click the tip on the scope, on the left.", error=True)
             return
         self._calibration.append(Pair(tip, (x, y), celsius))
