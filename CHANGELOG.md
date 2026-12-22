@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.39.0](https://github.com/IamMrCupp/benchhud/compare/v0.38.0...v0.39.0) (2026-12-22)
+
+
+### Features
+
+* **overlay:** side-by-side scope and thermal, out on the composite feed ([06502f2](https://github.com/IamMrCupp/benchhud/commit/06502f26e74c7de0c0fddc8c6f945ec2230726d0))
+
+
+### Bug Fixes
+
+* **overlay:** size the compose shrink for the whole side-by-side frame ([0542153](https://github.com/IamMrCupp/benchhud/commit/0542153276299c5c8fbb7ac2f88a708c346fa976))
+
 ## [0.38.0](https://github.com/IamMrCupp/benchhud/compare/v0.37.10...v0.38.0) (2026-12-19)
 
 
