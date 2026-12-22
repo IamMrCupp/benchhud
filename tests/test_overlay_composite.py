@@ -66,12 +66,57 @@ def test_compose_blend_alpha_zero_returns_scope() -> None:
     assert np.allclose(out, scope)
 
 
-def test_compose_each_mode_returns_scope_sized_bgr() -> None:
+def test_compose_each_overlay_mode_returns_scope_sized_bgr() -> None:
     scope = _scope(40, 30)
     temps = np.zeros((15, 20), dtype=np.float32)
     temps[5, 5] = 90.0
     transform = RegistrationTransform(scale=2.0)
     for mode in OverlayMode:
+        if mode is OverlayMode.SIDE_BY_SIDE:
+            continue  # next to the scope, not over it: wider by design (#602)
         out = compose(scope, temps, transform, OverlaySettings(mode=mode))
         assert out.shape == (30, 40, 3)
         assert out.dtype == np.uint8
+
+
+# --- side by side (#602) ------------------------------------------------------------
+
+
+def test_side_by_side_puts_the_thermal_right_of_the_scope_at_its_height() -> None:
+    scope = _scope(80, 60)
+    temps = np.full((48, 64), 60.0, dtype=np.float32)  # 4:3, the camera's own shape
+    settings = OverlaySettings(mode=OverlayMode.SIDE_BY_SIDE, scale_bar=False)
+
+    out = compose(scope, temps, RegistrationTransform(), settings)
+
+    assert out.shape == (60, 80 + 80, 3)  # 64x48 at 60 high is 80 wide
+    assert np.array_equal(out[:, :80], scope)  # the scope untouched, no overlay
+    heat = colorize(temps, settings.tmin, settings.tmax, settings.colormap)
+    assert np.all(out[:, 80:] == heat[0, 0])
+
+
+def test_side_by_side_keeps_a_portrait_thermal_portrait() -> None:
+    temps = np.full((256, 192), 30.0, dtype=np.float32)
+    out = compose(
+        _scope(160, 90),
+        temps,
+        RegistrationTransform(),
+        OverlaySettings(mode=OverlayMode.SIDE_BY_SIDE, scale_bar=False),
+    )
+    assert out.shape == (90, 160 + 68, 3)  # 192/256 of 90 high, rounded
+
+
+def test_side_by_side_draws_the_scale_bar_on_the_thermal_side() -> None:
+    scope = _scope(640, 360)
+    temps = np.full((192, 256), 25.0, dtype=np.float32)
+    with_bar = compose(
+        scope, temps, RegistrationTransform(), OverlaySettings(mode=OverlayMode.SIDE_BY_SIDE)
+    )
+    without = compose(
+        scope,
+        temps,
+        RegistrationTransform(),
+        OverlaySettings(mode=OverlayMode.SIDE_BY_SIDE, scale_bar=False),
+    )
+    assert np.array_equal(with_bar[:, :640], scope)
+    assert not np.array_equal(with_bar[:, 640:], without[:, 640:])

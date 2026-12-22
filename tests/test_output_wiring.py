@@ -287,3 +287,23 @@ def test_an_unread_composite_node_gets_no_new_frames(qtbot) -> None:
     sink.reader_count = 1
     window.render_composite()
     assert sink.frame_count == 1
+
+
+def test_side_by_side_reaches_the_sink_without_stretching(qtbot) -> None:
+    """Side by side (#602) is wider than the output: fitted with bars, not squashed."""
+    from benchhud.overlay.composite import OverlayMode
+
+    sink = FakeSink(64, 48)
+    window = _window(qtbot, _enabled_config(64, 48))
+    window.controls_panel.mode_combo.setCurrentText(OverlayMode.SIDE_BY_SIDE.value)
+    window.start_output(lambda d, w, h: sink)
+
+    window.scope_panel.update_frame(np.full((48, 64, 3), 200, dtype=np.uint8))
+    window.thermal_panel.update_temps(np.full((48, 64), 60.0, dtype=np.float32))
+    window.render_composite()
+
+    frame = sink.frames[-1]
+    assert frame.shape == (48, 64, 3)
+    # 128x48 fitted into 64x48 is 64x24: black bars above and below.
+    assert np.all(frame[:12] == 0) and np.all(frame[-12:] == 0)
+    assert np.all(frame[12:36, :30] == 200)  # the scope, on the left

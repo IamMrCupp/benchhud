@@ -1829,6 +1829,12 @@ class MainWindow(QMainWindow):
         # The click is on the composed frame, which may be smaller than the
         # scope's (#348); calibration works in the scope's own pixels.
         x, y = x / self._compose_scale, y / self._compose_scale
+        # Side by side (#602) the thermal is right of the scope: a click there
+        # isn't on the scope, so it can't place the tip.
+        side = self.controls_panel.current_settings().mode is OverlayMode.SIDE_BY_SIDE
+        if side and x >= full_size_of(scope, self._scope_source)[0]:
+            panel.show_calibration("Click the tip on the scope, on the left.", error=True)
+            return
         self._calibration.append(Pair(tip, (x, y), celsius))
         if len(self._calibration) == 1:
             panel.show_calibration(
@@ -2609,15 +2615,14 @@ class MainWindow(QMainWindow):
         """Send one composed frame to the sink, resized to its geometry.
 
         The sink's size is fixed by config; the composite is whatever size the
-        scope gives us, so it's scaled to fit. A sink that fails mid-stream (the
-        module unloaded, OBS gone) is dropped rather than raising into the Qt
-        slot on every frame.
+        scope gives us, so it's scaled to fit — without stretching, since side
+        by side (#602) is far wider than the output. A sink that fails
+        mid-stream (the module unloaded, OBS gone) is dropped rather than
+        raising into the Qt slot on every frame.
         """
         if self._sink is None or unread(self._sink):
             return
-        width, height = self._sink.size
-        if frame.shape[1] != width or frame.shape[0] != height:
-            frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+        frame = fit_frame(frame, self._sink.size)
         try:
             self._sink.send(frame)
         except Exception:

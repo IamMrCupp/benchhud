@@ -1,8 +1,10 @@
 """Composite a thermal overlay onto the scope image.
 
-Three overlay modes (plan §2/§4): a semi-transparent heatmap blend, a threshold
-tint (glow anything over N°C), and a marker + live-temperature label on the
-hottest point. :func:`compose` warps the thermal °C array into scope space (via a
+Overlay modes (plan §2/§4): a semi-transparent heatmap blend, a threshold
+tint (glow anything over N°C), a marker + live-temperature label on the
+hottest point, isotherm outlines — and side by side (#602), which puts the
+thermal next to the scope instead of over it. :func:`compose` warps the
+thermal °C array into scope space (via a
 :class:`~benchhud.overlay.transform.RegistrationTransform`) and applies the
 selected mode. Everything here is pure array math on BGR frames + °C arrays, so
 it's tested with synthetic inputs; only the *transform values* and visual tuning
@@ -26,6 +28,7 @@ class OverlayMode(Enum):
     TINT = "tint"
     MARKER = "marker"
     OUTLINE = "outline"
+    SIDE_BY_SIDE = "side-by-side"
 
 
 #: The auto range spans at least this much, so a cold board isn't all noise.
@@ -291,6 +294,30 @@ def draw_scale_bar(frame: np.ndarray, tmin: float, tmax: float, colormap: int) -
     return out
 
 
+def side_by_side(
+    scope: np.ndarray,
+    temps: np.ndarray,
+    tmin: float,
+    tmax: float,
+    colormap: int,
+    *,
+    scale_bar: bool,
+) -> np.ndarray:
+    """The scope on the left, the thermal on the right at the same height (#602).
+
+    The thermal is the camera's own picture — no registration — kept at its
+    own aspect. The scale bar is drawn after the resize so it stays crisp.
+    """
+    height = scope.shape[0]
+    rows, cols = temps.shape[:2]
+    width = max(1, round(height * cols / rows))
+    interp = cv2.INTER_LINEAR if height > rows else cv2.INTER_AREA
+    heat = cv2.resize(colorize(temps, tmin, tmax, colormap), (width, height), interpolation=interp)
+    if scale_bar:
+        heat = draw_scale_bar(heat, tmin, tmax, colormap)
+    return np.hstack([scope, heat])
+
+
 def compose(
     scope: np.ndarray,
     temps: np.ndarray,
@@ -303,6 +330,15 @@ def compose(
     ``settings.tmin`` / ``tmax`` are the range to use; with auto range the
     caller fills them in from a :class:`RangeTracker`.
     """
+    if settings.mode is OverlayMode.SIDE_BY_SIDE:
+        return side_by_side(
+            scope,
+            temps,
+            settings.tmin,
+            settings.tmax,
+            settings.colormap,
+            scale_bar=settings.scale_bar,
+        )
     dst_size = (scope.shape[1], scope.shape[0])
     warped = transform.warp(temps.astype(np.float32), dst_size)
     lo, hi = settings.tmin, settings.tmax

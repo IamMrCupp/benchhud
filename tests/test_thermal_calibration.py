@@ -161,3 +161,15 @@ def test_escape_cancels(window) -> None:
     assert window.controls_panel.current_transform() == before
     window.calibration_click(5, 5)  # clicks do nothing once it's over
     assert window.controls_panel.current_transform() == before
+
+
+def test_side_by_side_ignores_a_click_on_the_thermal_side(window) -> None:
+    from benchhud.overlay.composite import OverlayMode
+
+    window.controls_panel.mode_combo.setCurrentText(OverlayMode.SIDE_BY_SIDE.value)
+    window.thermal_panel.update_temps(frame_with_tip(10, 10))
+    window.start_calibration()
+    _touch(window, (30, 40), (DST[0] + 50, 100))  # right of the scope: the thermal
+    assert window.calibrating
+    assert "on the left" in window.controls_panel.calibration_status.text()
+    assert "1 of 2" not in window.controls_panel.calibration_status.text()
