@@ -72,7 +72,7 @@ baud = 115200
 
 [overlay]
 # Thermal-over-scope overlay preferences.
-mode = "blend"       # blend (warm parts) | outline (isotherms) | tint (>threshold) | marker
+mode = "blend"       # blend (warm parts) | outline (isotherms) | tint (>threshold) | marker | side-by-side
 alpha = 0.5          # overlay opacity at the hot end, for blend/tint
 threshold = 60.0     # °C, for tint mode
 auto_range = true    # colours span ambient to the hottest point; false uses tmin/tmax
