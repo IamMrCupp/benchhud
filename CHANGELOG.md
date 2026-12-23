@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.40.0](https://github.com/IamMrCupp/benchhud/compare/v0.39.0...v0.40.0) (2026-12-23)
+
+
+### Features
+
+* **launcher:** find and open Castwright Booth from the Tools pane ([5687b3e](https://github.com/IamMrCupp/benchhud/commit/5687b3e8417bc7d563722cdd5650e442695aa471))
+
+
+### Performance
+
+* **chips:** merge only the candidates Find chip shows ([8463c20](https://github.com/IamMrCupp/benchhud/commit/8463c20e5a25cba0afa922d1ed2d75254372618e))
+
+
+### Documentation
+
+* **chips:** say what a ranked lookup promises find_chips ([1e1735a](https://github.com/IamMrCupp/benchhud/commit/1e1735a621dba493a1a09dc5f48b2e8a03f876c4))
+* **jobs:** describe editing a job note ([d68144d](https://github.com/IamMrCupp/benchhud/commit/d68144d8b591d2bb317285c05da59d983b2516f3))
+* **jobs:** rewrap the note-editing paragraph ([a4aaf10](https://github.com/IamMrCupp/benchhud/commit/a4aaf10baf8a17155b92354002ad77d2ead2e179))
+* **jobs:** say Esc works in the field and an empty save keeps the edit open ([56b2020](https://github.com/IamMrCupp/benchhud/commit/56b2020f0010a81eac0ee6690372f38e67bf0f70))
+
 ## [0.39.0](https://github.com/IamMrCupp/benchhud/compare/v0.38.0...v0.39.0) (2026-12-22)
 
 
