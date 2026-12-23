@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QPushButton
 
 from benchhud.chips import find as chips_find
 from benchhud.chips import linkout as chips_linkout
+from benchhud.chips.composite import CompositeChipSource
 from benchhud.chips.linkout import MARKING_SITES
 from benchhud.chips.marking import MarkingMatch
 from benchhud.chips.model import Chip, Document, Marking, Substitute, UsedIn
@@ -319,6 +320,25 @@ def test_a_mark_one_key_from_done_is_shown_over_a_run_of_part_numbers(qtbot) -> 
     _type(dialog, "EXC")
     assert _part_numbers(dialog)[0] == "ZZ0001"
     assert dialog.status_label.text() == "Showing the best 200 of 251 candidates — keep typing."
+
+
+def test_the_count_past_the_cut_holds_through_several_sources(qtbot) -> None:
+    # 250 by the start of a part number across two sources, 30 of them in
+    # both and counted once; the mark on one more, held by the second only.
+    marked = Chip(mpn="ZZ0001", manufacturer="Example Semi", markings=(Marking("EXCQ"),))
+    first = [Chip(mpn=f"EXC{n:04}EDD", manufacturer="Example Semi") for n in range(150)]
+    second = [Chip(mpn=f"exc{n:04}edd", manufacturer="Example Semi") for n in range(120, 250)]
+    source = CompositeChipSource(
+        [InMemoryChipSource(first, "local"), InMemoryChipSource([*second, marked], "community")]
+    )
+    dialog = _dialog(qtbot, source)
+    _type(dialog, "EXC")
+    assert _part_numbers(dialog)[:3] == ["ZZ0001", "EXC0000EDD", "EXC0001EDD"]
+    assert _part_numbers(dialog)[-1] == "exc0198edd"  # the second source alone has it
+    assert dialog.status_label.text() == "Showing the best 200 of 251 candidates — keep typing."
+    _type(dialog, "EXC01")
+    assert len(_part_numbers(dialog)) == 100
+    assert dialog.status_label.text() == "100 candidates, best match first."
 
 
 def test_clearing_the_box_clears_the_list(qtbot) -> None:
