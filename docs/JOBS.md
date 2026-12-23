@@ -53,6 +53,17 @@ found — see [BOARDS.md](BOARDS.md).
 **Notes timeline** — the work log. Type and hit **Add note** (or Enter) for a
 text entry, or hit **Capture bench** to attach the live bench state.
 
+Typo in a note? Fix it in place. Double-click the note, or select it and hit
+**Edit note**. Its text goes back into the note field and **Add note** turns
+into **Save note**. Enter or **Save note** writes the new text over the note;
+Esc in the field drops the change. An empty field saves nothing and the edit
+stays open. Only the text changes — the note keeps its time, its place in the
+timeline, and any capture attachment — and the exported report shows the edited
+text.
+
+One edit at a time. Picking another job ends it, and whatever you'd half-typed
+in the field before the edit comes back when it ends.
+
 The panel also shows a **related-jobs** line: prior jobs for the same board. A
 non-empty serial is the strong signal — same physical board, so it wins. With no
 serial it falls back to matching the device model. That's the "I've seen this
