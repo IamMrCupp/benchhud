@@ -56,7 +56,8 @@ text entry, or hit **Capture bench** to attach the live bench state.
 Typo in a note? Fix it in place. Double-click the note, or select it and hit
 **Edit note**. Its text goes back into the note field and **Add note** turns
 into **Save note**. Enter or **Save note** writes the new text over the note;
-Esc drops the change. An empty field saves nothing. Only the text changes — the
+Esc in the field drops the change. An empty field saves nothing and the edit
+stays open. Only the text changes — the
 note keeps its time, its place in the timeline, and any capture attachment —
 and the exported report shows the edited text.
 
