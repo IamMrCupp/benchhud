@@ -48,6 +48,13 @@ any length.
 It's still a list, never one answer: a full part number can also be the start
 of the mark on some other chip, and both are shown.
 
+**Only what's shown.** Find chip lists the best 200. Given a ``limit``,
+:func:`find_chips` works out that many — the same candidates, in the same
+order, with the same facts as working out every one — and counts the rest
+without building them. From a :class:`~benchhud.chips.composite.CompositeChipSource`
+that's the difference that matters: it merges a candidate only when it's
+reached (:class:`~benchhud.chips.composite.Ranked`).
+
 No Qt, no I/O of its own. It doesn't catch what a source raises — a source
 isn't meant to raise, and the caller that keeps this off the GUI thread is the
 one that knows what to say when it does.
@@ -63,10 +70,10 @@ apart, and a candidate carries none.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 
-from benchhud.chips.composite import MergedChip
+from benchhud.chips.composite import MergedChip, Ranked
 from benchhud.chips.marking import MarkingMatch, normalise_mark
 from benchhud.chips.model import Chip, mpn_key
 from benchhud.chips.source import ChipSource
@@ -99,6 +106,17 @@ class Candidate:
     by_part_number_start: bool = False
 
 
+class FoundChips(list[Candidate]):
+    """:func:`find_chips`' answer: the candidates, and how many there were.
+
+    ``total`` counts every candidate, listed here or not.
+    """
+
+    def __init__(self, candidates: Iterable[Candidate] = (), total: int | None = None) -> None:
+        super().__init__(candidates)
+        self.total = len(self) if total is None else total
+
+
 def short_of_part_number_start(text: str | None) -> bool:
     """Whether ``text`` is too short to be looked up as the start of a part number."""
     return len(normalise_mark(text)) < MIN_PART_NUMBER_START
@@ -108,66 +126,123 @@ def _length(text: str) -> int:
     return len(normalise_mark(text).casefold())
 
 
-def find_chips(source: ChipSource, text: str | None) -> list[Candidate]:
+class _Listed[T]:
+    """A source's answers as it gave them, read like a
+    :class:`~benchhud.chips.composite.Ranked`: in order, by key, and the keys."""
+
+    def __init__(self, items: list[T], key_of: Callable[[T], str]) -> None:
+        self._items = items
+        self._first: dict[str, T] = {}
+        for item in items:
+            self._first.setdefault(key_of(item), item)
+
+    def __iter__(self) -> Iterator[T]:
+        return iter(self._items)
+
+    def get(self, key: str) -> T | None:
+        return self._first.get(key)
+
+    def keys(self) -> Iterable[str]:
+        return self._first.keys()
+
+
+def _marks(source: ChipSource, typed: str) -> Ranked[MarkingMatch] | _Listed[MarkingMatch]:
+    ranked = getattr(source, "ranked_by_marking", None)
+    if callable(ranked):
+        return ranked(typed)
+    matches = [match for match in source.by_marking(typed) or () if match.chip.key]
+    return _Listed(matches, lambda match: match.chip.key)
+
+
+def _starts(source: ChipSource, typed: str, wanted: str) -> Ranked[Chip] | _Listed[Chip]:
+    ranked = getattr(source, "ranked_by_mpn_prefix", None)
+    if callable(ranked):
+        return ranked(typed)  # already nearest first, every one starting with it
+    starts = [chip for chip in source.by_mpn_prefix(typed) or () if chip.key.startswith(wanted)]
+    starts.sort(key=lambda chip: len(chip.key))  # nearest first; ties as the source gave them
+    return _Listed(starts, lambda chip: chip.key)
+
+
+_END = object()
+
+
+def find_chips(source: ChipSource, text: str | None, limit: int | None = None) -> FoundChips:
     """Every chip ``text`` could be, best first.
 
     See the module docstring for the order. Whitespace is treated the way a
     mark's is (ends trimmed, inner runs as one space). Nothing typed finds
     nothing.
+
+    ``limit`` is how many to work out, from the top; ``total`` on the answer
+    still counts them all. Without one, every candidate is worked out.
     """
     typed = normalise_mark(text)
     if not typed:
-        return []
+        return FoundChips()
+    if limit is not None:
+        limit = max(limit, 0)
     wanted = mpn_key(typed)
     typed_length = _length(typed)
     whole = source.get(typed)
     if whole is not None and whole.key != wanted:
         whole = None  # not the part number asked for: a source's mistake, not an answer
-    matches = [match for match in source.by_marking(typed) or () if match.chip.key]
-    starts: list[Chip] = []
+    marks = _marks(source, typed)
+    starts: Ranked[Chip] | _Listed[Chip] = _Listed([], lambda chip: chip.key)
     if not short_of_part_number_start(typed):
-        starts = [chip for chip in source.by_mpn_prefix(typed) or () if chip.key.startswith(wanted)]
+        starts = _starts(source, typed, wanted)
     if whole is None:
         # A source whose lookup by part number missed it, but whose search by
         # the start found it: it's still the part number that was typed.
-        whole = next((chip for chip in starts if chip.key == wanted), None)
-    starts.sort(key=lambda chip: len(chip.key))  # nearest first; ties as the source gave them
+        whole = starts.get(wanted)
 
     def mark_distance(match: MarkingMatch) -> int:
         return abs(_length(match.marking.code) - typed_length)
 
-    # The marks in their own order, the starts merged in by distance.
-    merged: list[tuple[Chip, MarkingMatch | None]] = []
-    m = n = 0
-    while m < len(matches) or n < len(starts):
-        take_mark = n == len(starts) or (
-            m < len(matches) and mark_distance(matches[m]) <= len(starts[n].key) - len(wanted)
-        )
-        if take_mark:
-            merged.append((matches[m].chip, matches[m]))
-            m += 1
-        else:
-            merged.append((starts[n], None))
-            n += 1
-
-    # One candidate per chip, where it first appears, carrying every fact.
+    # One candidate per chip, where it first appears.
     found: dict[str, Candidate] = {}
     if whole is not None:
         found[whole.key] = Candidate(whole, by_part_number=True)
-    for chip, match in merged:
-        key = chip.key
-        held = found.get(key)
-        if match is not None:
-            if held is None:
-                found[key] = Candidate(chip, match=match)
-            elif held.match is None:
-                found[key] = replace(held, match=match)
-            # else: a chip is shown under its best mark, the first offered
-        elif held is None:
-            found[key] = Candidate(chip, by_part_number_start=True)
-        elif not (held.by_part_number or held.by_part_number_start):
-            found[key] = replace(held, by_part_number_start=True)
-    return list(found.values())
+    # The marks in their own order, the starts merged in by distance — until
+    # there's one more than the limit, which says whether there are more.
+    enough = None if limit is None else limit + 1
+    mark_iter, start_iter = iter(marks), iter(starts)
+    mark, start = next(mark_iter, _END), next(start_iter, _END)
+    while mark is not _END or start is not _END:
+        if enough is not None and len(found) >= enough:
+            break
+        take_mark = start is _END or (
+            mark is not _END and mark_distance(mark) <= len(start.key) - len(wanted)
+        )
+        if take_mark:
+            chip, match = mark.chip, mark
+            mark = next(mark_iter, _END)
+        else:
+            chip, match = start, None
+            start = next(start_iter, _END)
+        if chip.key not in found:
+            found[chip.key] = (
+                Candidate(chip, match=match)
+                if match is not None
+                else Candidate(chip, by_part_number_start=True)
+            )
+    # Past the limit, the rest are counted without being worked out.
+    total = len(found.keys() | set(marks.keys()) | set(starts.keys()))
+
+    # Each carries every fact: a chip first listed by the start of its part
+    # number may have a mark too, further down, and the other way round.
+    shown = list(found.values())
+    if limit is not None:
+        shown = shown[:limit]
+    for index, candidate in enumerate(shown):
+        key = candidate.chip.key
+        if candidate.match is None and (match := marks.get(key)) is not None:
+            candidate = replace(candidate, match=match)  # its first mark is its best
+        if not (candidate.by_part_number or candidate.by_part_number_start) and (
+            starts.get(key) is not None
+        ):
+            candidate = replace(candidate, by_part_number_start=True)
+        shown[index] = candidate
+    return FoundChips(shown, total)
 
 
 def tells_sources_apart(source: object) -> bool:

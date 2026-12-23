@@ -278,6 +278,8 @@ class _Answer(list):
 
     round = 0
     failed = False
+    #: Every candidate there was, listed or not; ``None`` counts the list.
+    total: int | None = None
 
 
 def provenance_line(merged: MergedChip) -> str:
@@ -802,7 +804,9 @@ class FindChipDialog(QDialog):
                 again = getattr(source, "reload", None)
                 if callable(again):
                     again()
-            found = _Answer(with_provenance(source, find_chips(source, text), MAX_SHOWN))
+            candidates = find_chips(source, text, MAX_SHOWN)
+            found = _Answer(with_provenance(source, candidates, MAX_SHOWN))
+            found.total = candidates.total
         except BaseException:
             log.exception("chip finder: looking up %r failed", text)
             found.failed = True
@@ -845,7 +849,8 @@ class FindChipDialog(QDialog):
         self._shown = None if found is None else text
         self._failed = found is None
         candidates = found or []
-        self._total = len(candidates)
+        total = getattr(found, "total", None)
+        self._total = len(candidates) if total is None else total
         kept = self.selected()
         # Only a row the operator picked follows them into the next list. One
         # the dialog showed for being the only candidate is let go.

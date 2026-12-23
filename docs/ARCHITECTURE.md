@@ -147,7 +147,9 @@ ticket system is a protocol with a fake, not a dependency.
   — several sources in order of precedence as one: the first source with a
   single value wins it, a later one that disagrees is kept as a `Conflict`,
   lists are joined; `merged()` gives a `MergedChip` saying which source each
-  part came from, while `get` / `by_marking` still return plain chips),
+  part came from, while `get` / `by_marking` still return plain chips;
+  `ranked_by_marking` / `ranked_by_mpn_prefix` give the same candidates as a
+  `Ranked`, each merged only when it's reached),
   `builder` (`build_chip_sources` — the `[chips]` config's ordered
   `[[chips.sources]]` to two views of the same sources: `everything` for
   Find chip, and `on_air`, a second composite over the entries not marked
@@ -162,8 +164,9 @@ ticket system is a protocol with a fake, not a dependency.
   and opening the file held for a chip's document, and the one set of words
   for "exact copy" versus "name match" that the inventory row and Find chip
   share), `find` (`find_chips` — what was typed, tried as a mark and as a part
-  number, as one list; `with_provenance` hangs each candidate's `MergedChip`
-  on it), `linkout` (the address for a mark on a marking site, and the check
+  number, as one list; given a `limit` it works out only that many from the
+  top and counts the rest, which is what Find chip asks for;
+  `with_provenance` hangs each candidate's `MergedChip` on it), `linkout` (the address for a mark on a marking site, and the check
   a document's own address has to pass). Pure Python below the Qt code; no
   network, no git. See [CHIPS.md](CHIPS.md).
 - **`launcher/`** — `ToolLauncher` (subprocess) + `catalog` (configured tools).

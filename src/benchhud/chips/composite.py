@@ -72,6 +72,28 @@ The same: every source is asked, a chip any of them offers is one candidate,
 shown as the merged chip, and the candidates are put in one order — the
 shortest part number first (:func:`~benchhud.chips.source.mpn_prefix_order`).
 
+Merging only what's read
+------------------------
+
+Merging is most of what a lookup costs, and Find chip shows the best 200 of
+however many there are. So :meth:`CompositeChipSource.ranked_by_marking` and
+:meth:`~CompositeChipSource.ranked_by_mpn_prefix` hand back a :class:`Ranked`:
+the same candidates in the same order, each merged only when it's reached.
+``by_marking`` and ``by_mpn_prefix`` read one to the end.
+
+- **A part number's place needs no merge.** It goes by the part number,
+  which every source holding the chip agrees on.
+- **A mark's place does**: it's the merged chip's best marking. Every chip a
+  merge would take is looked up by part number — cheap — and the marks on
+  them give a place no merge can beat. The candidates are reached in that
+  order, each merged as it comes up. When the merge drops a chip that was
+  holding a candidate up, it goes back in at the place it really has, so the
+  order that comes out is exactly the order merging everything gives.
+- **The count is every candidate not yet found to be unmergeable.** A chip
+  only a broken source has, and too mangled to merge, is counted until it's
+  reached. Well-formed chips are always merged, so it doesn't come up with
+  any source benchhud has.
+
 A source that fails
 -------------------
 
@@ -83,14 +105,15 @@ mangled to merge: that source's answer is dropped, not everyone's.
 
 from __future__ import annotations
 
+import heapq
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from benchhud.chips.marking import MarkingMatch, match_markings, normalise_mark
+from benchhud.chips.marking import MarkingMatch, marking_score, match_markings, normalise_mark
 from benchhud.chips.model import Chip, Document, Marking, Substitute, UsedIn, mpn_key
-from benchhud.chips.source import ChipSource, mpn_prefix_order
+from benchhud.chips.source import ChipSource
 
 log = logging.getLogger(__name__)
 
@@ -331,6 +354,72 @@ def merge_chips(found: _Found) -> MergedChip:
     )
 
 
+# --- merging only what's read ---------------------------------------------
+
+
+class Ranked[T]:
+    """A lookup's candidates, best first, each merged only when it's reached.
+
+    Iterating gives them in order and stops being cheap only as far as it
+    goes. :meth:`get` is one candidate by part number (its key), merged.
+    :meth:`keys` is every candidate not found to be unmergeable so far — the
+    count, without merging the rest. Merges are kept, so iterating twice or
+    asking for one already reached costs nothing more.
+
+    ``order`` is how to walk the keys, best first; it may call :meth:`get`
+    to find out where a candidate really goes. ``answer`` merges one, or
+    gives ``None`` when it can't be had.
+    """
+
+    def __init__(
+        self,
+        keys: Iterable[str],
+        answer: Callable[[str], T | None],
+        order: Callable[[Ranked[T]], Iterator[str]],
+    ) -> None:
+        self._keys = dict.fromkeys(keys)
+        self._answer = answer
+        self._order = order
+        self._answers: dict[str, T | None] = {}
+
+    def get(self, key: str) -> T | None:
+        """The candidate with this key, merged; ``None`` when there isn't one."""
+        if key not in self._keys:
+            return None
+        if key not in self._answers:
+            self._answers[key] = self._answer(key)
+        return self._answers[key]
+
+    def keys(self) -> list[str]:
+        """Every candidate's key, less the ones whose merge came to nothing."""
+        answers = self._answers
+        return [key for key in self._keys if key not in answers or answers[key] is not None]
+
+    def __iter__(self) -> Iterator[T]:
+        for key in self._order(self):
+            if (item := self.get(key)) is not None:
+                yield item
+
+
+def _marks_bound(found: _Found, text: str, key: str) -> tuple[int, str, str, str] | None:
+    """The best place the marks on ``found`` could give a chip, or ``None``.
+
+    A merge of any of ``found`` takes its marks from them, so its best match
+    can't place higher: no better score, and on the same score no code that
+    sorts first. Laid out like :attr:`MarkingMatch.sort_key`.
+    """
+    top: tuple[int, str, str, str] | None = None
+    for _, chip in found:
+        for marking in chip.markings:
+            if not (score := marking_score(marking.code, text)):
+                continue
+            code = normalise_mark(marking.code)
+            place = (-score, code.casefold(), code, key)
+            if top is None or place < top:
+                top = place
+    return top
+
+
 # --- the source -----------------------------------------------------------
 
 
@@ -375,8 +464,9 @@ class CompositeChipSource:
         # that's empty the second time round, would change the answer.
         self.sources = tuple(self.sources or ())
 
-    def _holding(self, mpn: str, offered: dict[int, Chip] | None = None) -> list[tuple[str, Chip]]:
-        """``(source name, chip)`` from every source that has this part number.
+    def _held(self, mpn: str, offered: dict[int, Chip] | None = None) -> list[tuple[str, Chip]]:
+        """``(source name, chip)`` from every source that has this part number,
+        as handed over — not yet checked that each will merge.
 
         ``offered`` is chips some sources have already handed over for it, by
         the source's place in the order — used when a source's own lookup by
@@ -397,8 +487,15 @@ class CompositeChipSource:
                 log.exception("chips: source %r failed looking up a part number", name)
             if chip is None:
                 chip = (offered or {}).get(place)
-            if chip is None:
-                continue
+            if chip is not None:
+                found.append((name, chip))
+        return found
+
+    @staticmethod
+    def _mergeable(held: _Found) -> list[tuple[str, Chip]]:
+        """``held`` less any chip too mangled to merge."""
+        found: list[tuple[str, Chip]] = []
+        for name, chip in held:
             try:
                 merge_chips([(name, chip)])
             except Exception:
@@ -408,8 +505,15 @@ class CompositeChipSource:
             found.append((name, chip))
         return found
 
-    def _merge(self, mpn: str, offered: dict[int, Chip] | None = None) -> MergedChip | None:
-        found = self._holding(mpn, offered)
+    def _holding(self, mpn: str, offered: dict[int, Chip] | None = None) -> list[tuple[str, Chip]]:
+        """``(source name, chip)`` from every source that has this part number."""
+        return self._mergeable(self._held(mpn, offered))
+
+    def _merge(
+        self, mpn: str, offered: dict[int, Chip] | None = None, held: _Found | None = None
+    ) -> MergedChip | None:
+        """The chip, merged. ``held`` is :meth:`_held`'s answer, when it's in hand."""
+        found = self._holding(mpn, offered) if held is None else self._mergeable(held)
         if not found:
             return None
         try:
@@ -443,6 +547,13 @@ class CompositeChipSource:
         return merged.chip if merged is not None else None
 
     def by_marking(self, text: str) -> list[MarkingMatch]:
+        return list(self.ranked_by_marking(text))
+
+    def by_mpn_prefix(self, text: str) -> list[Chip]:
+        return list(self.ranked_by_mpn_prefix(text))
+
+    def ranked_by_marking(self, text: str) -> Ranked[MarkingMatch]:
+        """:meth:`by_marking`'s candidates, each merged only when it's reached."""
         # Per chip: the best match any source offered, and each source's chip.
         best: dict[str, MarkingMatch] = {}
         offered: dict[str, dict[int, Chip]] = {}
@@ -457,24 +568,57 @@ class CompositeChipSource:
                 offered.setdefault(key, {}).setdefault(place, match.chip)
                 if key not in best or match.score > best[key].score:
                     best[key] = match
-        chips = {
-            key: merged.chip
-            for key, match in best.items()
-            if (merged := self._merge(match.chip.mpn, offered[key])) is not None
-        }
-        # Ranked on the merged chips, so a candidate shows under the best
-        # marking any source has for it.
-        ranked = {match.chip.key: match for match in match_markings(chips.values(), text)}
-        # A source with a matcher of its own may offer a chip this one wouldn't
-        # have; its word is kept, on the merged chip.
-        for key, chip in chips.items():
-            if key not in ranked:
-                ranked[key] = replace(best[key], chip=chip)
-        return sorted(ranked.values(), key=lambda match: match.sort_key)
+        held: dict[str, list[tuple[str, Chip]]] = {}
 
-    def by_mpn_prefix(self, text: str) -> list[Chip]:
+        def holding(key: str) -> list[tuple[str, Chip]]:
+            if key not in held:
+                held[key] = self._held(best[key].chip.mpn, offered[key])
+            return held[key]
+
+        def answer(key: str) -> MarkingMatch | None:
+            merged = self._merge(best[key].chip.mpn, held=holding(key))
+            if merged is None:
+                return None
+            # Ranked on the merged chip, so a candidate shows under the best
+            # marking any source has for it.
+            found = match_markings([merged.chip], text)
+            if found:
+                return found[0]
+            # A source with a matcher of its own may offer a chip this one
+            # wouldn't have; its word is kept, on the merged chip.
+            return replace(best[key], chip=merged.chip)
+
+        def order(ranked: Ranked[MarkingMatch]) -> Iterator[str]:
+            # Each candidate at the best place it could have. One comes out
+            # when it's merged and its real place is still the best left;
+            # otherwise it goes back in at that place.
+            places: list[tuple[tuple[int, str, str, str], str]] = []
+            for key in best:
+                try:
+                    marks = _marks_bound(holding(key), text, key)
+                    bound = best[key].sort_key if marks is None else min(marks, best[key].sort_key)
+                except Exception:
+                    # Marks too mangled to place it by: merge it now instead.
+                    if (match := ranked.get(key)) is None:
+                        continue
+                    bound = match.sort_key
+                places.append((bound, key))
+            heapq.heapify(places)
+            while places:
+                bound, key = heapq.heappop(places)
+                if (match := ranked.get(key)) is None:
+                    continue
+                if match.sort_key != bound:
+                    heapq.heappush(places, (match.sort_key, key))
+                    continue
+                yield key
+
+        return Ranked(best, answer, order)
+
+    def ranked_by_mpn_prefix(self, text: str) -> Ranked[Chip]:
+        """:meth:`by_mpn_prefix`'s candidates, each merged only when it's reached."""
         if not isinstance(text, str) or not (wanted := mpn_key(text)):
-            return []
+            return Ranked((), lambda key: None, lambda ranked: iter(()))
         # Per chip: what each source offered, by its place in the order.
         offered: dict[str, dict[int, Chip]] = {}
         for place, source in enumerate(self.sources):
@@ -488,9 +632,15 @@ class CompositeChipSource:
                 continue
             for chip in chips:
                 offered.setdefault(chip.key, {}).setdefault(place, chip)
-        found = [
-            merged.chip
-            for by_place in offered.values()
-            if (merged := self._merge(next(iter(by_place.values())).mpn, by_place)) is not None
-        ]
-        return sorted(found, key=mpn_prefix_order)
+
+        def answer(key: str) -> Chip | None:
+            by_place = offered[key]
+            merged = self._merge(next(iter(by_place.values())).mpn, by_place)
+            return merged.chip if merged is not None else None
+
+        def order(_ranked: Ranked[Chip]) -> Iterator[str]:
+            # mpn_prefix_order, on the key: a merged chip's part number is
+            # its key, whichever source's spelling it shows.
+            return iter(sorted(offered, key=lambda key: (len(key), key)))
+
+        return Ranked(offered, answer, order)

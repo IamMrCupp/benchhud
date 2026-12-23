@@ -20,6 +20,7 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtGui import Qt as QtGuiNamespace
 from PySide6.QtWidgets import QPushButton
 
+from benchhud.chips import composite as chips_composite
 from benchhud.chips import find as chips_find
 from benchhud.chips import linkout as chips_linkout
 from benchhud.chips.composite import CompositeChipSource
@@ -322,20 +323,27 @@ def test_a_mark_one_key_from_done_is_shown_over_a_run_of_part_numbers(qtbot) -> 
     assert dialog.status_label.text() == "Showing the best 200 of 251 candidates — keep typing."
 
 
-def test_the_count_past_the_cut_holds_through_several_sources(qtbot) -> None:
-    # 250 by the start of a part number across two sources, 30 of them in
+def test_the_count_past_the_cut_holds_through_several_sources(qtbot, monkeypatch) -> None:
+    # 1,250 by the start of a part number across two sources, 30 of them in
     # both and counted once; the mark on one more, held by the second only.
     marked = Chip(mpn="ZZ0001", manufacturer="Example Semi", markings=(Marking("EXCQ"),))
     first = [Chip(mpn=f"EXC{n:04}EDD", manufacturer="Example Semi") for n in range(150)]
-    second = [Chip(mpn=f"exc{n:04}edd", manufacturer="Example Semi") for n in range(120, 250)]
+    second = [Chip(mpn=f"exc{n:04}edd", manufacturer="Example Semi") for n in range(120, 1250)]
     source = CompositeChipSource(
         [InMemoryChipSource(first, "local"), InMemoryChipSource([*second, marked], "community")]
     )
     dialog = _dialog(qtbot, source)
+    merges: list[object] = []
+    real = chips_composite.merge_chips
+    counted = lambda found: merges.append(found) or real(found)  # noqa: E731
+    monkeypatch.setattr(chips_composite, "merge_chips", counted)
     _type(dialog, "EXC")
+    # A shown chip costs up to three merges for the list and three for where
+    # its values came from. The 1,051 past the cut cost none.
+    assert len(merges) <= 6 * 201
     assert _part_numbers(dialog)[:3] == ["ZZ0001", "EXC0000EDD", "EXC0001EDD"]
     assert _part_numbers(dialog)[-1] == "exc0198edd"  # the second source alone has it
-    assert dialog.status_label.text() == "Showing the best 200 of 251 candidates — keep typing."
+    assert dialog.status_label.text() == "Showing the best 200 of 1,251 candidates — keep typing."
     _type(dialog, "EXC01")
     assert len(_part_numbers(dialog)) == 100
     assert dialog.status_label.text() == "100 candidates, best match first."
