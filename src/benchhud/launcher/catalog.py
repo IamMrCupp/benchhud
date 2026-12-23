@@ -226,6 +226,16 @@ KNOWN_TOOLS: tuple[KnownTool, ...] = (
         terminal=True,
         gui=("qv4l2",),
     ),
+    KnownTool(
+        "Castwright Booth",
+        "Streaming",
+        "Control app for the Castwright broadcast engine: scenes, audio, chat",
+        # The .deb installs castwright-booth and keeps castwright-desk as a link
+        # to it; the 0.1.0 .deb and source builds of the old Desk have only that.
+        ("castwright-booth", "castwright-desk"),
+        macos_app="Castwright Booth",
+        platforms=(LINUX, MACOS),  # no Windows build planned
+    ),
 )
 
 # --- platform-specific lookups (all injectable for cross-platform testing) ---

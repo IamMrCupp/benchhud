@@ -306,3 +306,83 @@ def test_every_gui_alternative_is_in_the_catalog() -> None:
     for tool in KNOWN_TOOLS:
         for gui in tool.gui:
             assert gui in names, f"{tool.name} offers {gui!r}, which the catalog doesn't know"
+
+
+# --- Castwright Booth (#574) ------------------------------------------------
+
+
+def _castwright() -> KnownTool:
+    return next(t for t in KNOWN_TOOLS if t.name == "Castwright Booth")
+
+
+def test_castwright_is_a_streaming_app_on_linux_and_macos_only() -> None:
+    tool = _castwright()
+    assert tool.category == "Streaming"
+    assert set(tool.platforms) == {LINUX, MACOS}
+    assert tool.windows_install is None
+    assert not tool.terminal  # a window of its own, not a terminal tool
+
+
+def test_castwright_found_on_path_on_linux() -> None:
+    """The booth .deb installs /usr/bin/castwright-booth."""
+    result = detect_tool(
+        _castwright(),
+        which=_which({"castwright-booth": "/usr/bin/castwright-booth"}),
+        platform=LINUX,
+    )
+    assert result.command == "castwright-booth"
+    assert result.path == "/usr/bin/castwright-booth"
+
+
+def test_castwright_prefers_the_booth_command_to_the_old_desk_link() -> None:
+    """The .deb keeps /usr/bin/castwright-desk as a link; run the real name."""
+    result = detect_tool(
+        _castwright(),
+        which=_which(
+            {
+                "castwright-desk": "/usr/bin/castwright-desk",
+                "castwright-booth": "/usr/bin/castwright-booth",
+            }
+        ),
+        platform=LINUX,
+    )
+    assert result.command == "castwright-booth"
+
+
+def test_castwright_found_by_the_old_desk_command() -> None:
+    """The 0.1.0 .deb, and source builds of the Tauri desk, have only castwright-desk."""
+    result = detect_tool(
+        _castwright(),
+        which=_which({"castwright-desk": "/usr/bin/castwright-desk"}),
+        platform=LINUX,
+    )
+    assert result.command == "castwright-desk"
+    assert result.path == "/usr/bin/castwright-desk"
+
+
+def test_castwright_found_as_an_app_on_macos() -> None:
+    asked: list[str] = []
+    result = detect_tool(
+        _castwright(),
+        which=_which({}),
+        macos_app_finder=lambda app: asked.append(app) or f"/Applications/{app}.app",
+        platform=MACOS,
+    )
+    assert asked == ["Castwright Booth"]
+    # The space in the bundle name needs the quotes.
+    assert result.command == 'open -a "Castwright Booth"'
+    assert result.path == "/Applications/Castwright Booth.app"
+
+
+def test_castwright_not_offered_on_windows() -> None:
+    results = detect_tools(KNOWN_TOOLS, which=_which({}), platform=WINDOWS)
+    assert "Castwright Booth" not in {d.tool.name for d in results}
+    assert not detect_tool(
+        _castwright(),
+        which=_which({"castwright-booth": r"C:\bin\castwright-booth.exe"}),
+        platform=WINDOWS,
+    ).found
+
+
+def test_streaming_is_a_category() -> None:
+    assert "Streaming" in categories(KNOWN_TOOLS)

@@ -67,8 +67,9 @@ glows — on the scope image, with the rest of the board left alone.*
   offline from folders you keep — your own notes on top of shared data — with a
   stream-safe card for the part on the bench.
   [More →](docs/CHIPS.md)
-- **Tool launcher** — opens the repair tools you already use (OpenBoardView,
-  minipro-gui, burnwright, whatever's in your config) straight from the HUD.
+- **Tool launcher** — opens the bench tools you already use (OpenBoardView,
+  minipro-gui, burnwright, Castwright Booth, whatever's in your config) straight
+  from the HUD.
 - **Virtual camera out** — the composite is written to a v4l2loopback device, so
   OBS treats it as a normal camera source.
 - **OBS browser sources** — the meter, the power graph, the job card and a
