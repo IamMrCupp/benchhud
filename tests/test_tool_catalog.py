@@ -6,6 +6,8 @@ exercised here on whatever OS CI happens to run.
 
 from __future__ import annotations
 
+import shlex
+
 from benchhud.launcher.catalog import (
     KNOWN_TOOLS,
     LINUX,
@@ -318,6 +320,7 @@ def _castwright() -> KnownTool:
 def test_castwright_is_a_streaming_app_on_linux_and_macos_only() -> None:
     tool = _castwright()
     assert tool.category == "Streaming"
+    assert "Streaming" in categories(KNOWN_TOOLS)
     assert set(tool.platforms) == {LINUX, MACOS}
     assert tool.windows_install is None
     assert not tool.terminal  # a window of its own, not a terminal tool
@@ -350,7 +353,7 @@ def test_castwright_prefers_the_booth_command_to_the_old_desk_link() -> None:
 
 
 def test_castwright_found_by_the_old_desk_command() -> None:
-    """The 0.1.0 .deb, and source builds of the Tauri desk, have only castwright-desk."""
+    """The 0.1.0 .deb, and older builds from source, have only castwright-desk."""
     result = detect_tool(
         _castwright(),
         which=_which({"castwright-desk": "/usr/bin/castwright-desk"}),
@@ -369,8 +372,9 @@ def test_castwright_found_as_an_app_on_macos() -> None:
         platform=MACOS,
     )
     assert asked == ["Castwright Booth"]
-    # The space in the bundle name needs the quotes.
     assert result.command == 'open -a "Castwright Booth"'
+    # The launcher splits the command with shlex; the space must stay in one argument.
+    assert shlex.split(result.command) == ["open", "-a", "Castwright Booth"]
     assert result.path == "/Applications/Castwright Booth.app"
 
 
@@ -382,7 +386,3 @@ def test_castwright_not_offered_on_windows() -> None:
         which=_which({"castwright-booth": r"C:\bin\castwright-booth.exe"}),
         platform=WINDOWS,
     ).found
-
-
-def test_streaming_is_a_category() -> None:
-    assert "Streaming" in categories(KNOWN_TOOLS)

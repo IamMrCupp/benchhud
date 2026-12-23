@@ -1,9 +1,9 @@
 """Catalog of common bench tools, and detection of what's installed.
 
 Rather than making people hand-type a command, benchhud ships a curated list of
-tools a board-repair bench typically uses and looks for them on the system. What
-it finds can be enabled in one click; anything missing is shown as not-found (so
-the list doubles as a hint of what's out there).
+tools a board-repair bench typically uses, streaming included, and looks for them
+on the system. What it finds can be enabled in one click; anything missing is
+shown as not-found (so the list doubles as a hint of what's out there).
 
 Detection runs on all three platforms. In order of preference:
 
@@ -231,7 +231,7 @@ KNOWN_TOOLS: tuple[KnownTool, ...] = (
         "Streaming",
         "Control app for the Castwright broadcast engine: scenes, audio, chat",
         # The .deb installs castwright-booth and keeps castwright-desk as a link
-        # to it; the 0.1.0 .deb and source builds of the old Desk have only that.
+        # to it; the 0.1.0 .deb and older builds from source have only that.
         ("castwright-booth", "castwright-desk"),
         macos_app="Castwright Booth",
         platforms=(LINUX, MACOS),  # no Windows build planned
