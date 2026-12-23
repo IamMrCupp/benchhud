@@ -553,7 +553,11 @@ class CompositeChipSource:
         return list(self.ranked_by_mpn_prefix(text))
 
     def ranked_by_marking(self, text: str) -> Ranked[MarkingMatch]:
-        """:meth:`by_marking`'s candidates, each merged only when it's reached."""
+        """:meth:`by_marking`'s candidates, each merged only when it's reached.
+
+        Every one has a part number, and they come out ranked: what
+        :func:`~benchhud.chips.find.find_chips` counts on, and doesn't check.
+        """
         # Per chip: the best match any source offered, and each source's chip.
         best: dict[str, MarkingMatch] = {}
         offered: dict[str, dict[int, Chip]] = {}
@@ -616,7 +620,11 @@ class CompositeChipSource:
         return Ranked(best, answer, order)
 
     def ranked_by_mpn_prefix(self, text: str) -> Ranked[Chip]:
-        """:meth:`by_mpn_prefix`'s candidates, each merged only when it's reached."""
+        """:meth:`by_mpn_prefix`'s candidates, each merged only when it's reached.
+
+        Every one starts with ``text``, the shortest first: what
+        :func:`~benchhud.chips.find.find_chips` counts on, and doesn't check.
+        """
         if not isinstance(text, str) or not (wanted := mpn_key(text)):
             return Ranked((), lambda key: None, lambda ranked: iter(()))
         # Per chip: what each source offered, by its place in the order.

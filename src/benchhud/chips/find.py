@@ -147,6 +147,8 @@ class _Listed[T]:
 
 
 def _marks(source: ChipSource, typed: str) -> Ranked[MarkingMatch] | _Listed[MarkingMatch]:
+    # A source with ranked_by_marking (a composite) promises what the plain
+    # path checks for: every match has a part number, in ranked order.
     ranked = getattr(source, "ranked_by_marking", None)
     if callable(ranked):
         return ranked(typed)
@@ -155,9 +157,11 @@ def _marks(source: ChipSource, typed: str) -> Ranked[MarkingMatch] | _Listed[Mar
 
 
 def _starts(source: ChipSource, typed: str, wanted: str) -> Ranked[Chip] | _Listed[Chip]:
+    # A source with ranked_by_mpn_prefix (a composite) promises what the
+    # plain path sees to: every chip starts with the text, nearest first.
     ranked = getattr(source, "ranked_by_mpn_prefix", None)
     if callable(ranked):
-        return ranked(typed)  # already nearest first, every one starting with it
+        return ranked(typed)
     starts = [chip for chip in source.by_mpn_prefix(typed) or () if chip.key.startswith(wanted)]
     starts.sort(key=lambda chip: len(chip.key))  # nearest first; ties as the source gave them
     return _Listed(starts, lambda chip: chip.key)

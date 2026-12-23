@@ -166,9 +166,9 @@ ticket system is a protocol with a fake, not a dependency.
   share), `find` (`find_chips` — what was typed, tried as a mark and as a part
   number, as one list; given a `limit` it works out only that many from the
   top and counts the rest, which is what Find chip asks for;
-  `with_provenance` hangs each candidate's `MergedChip` on it), `linkout` (the address for a mark on a marking site, and the check
-  a document's own address has to pass). Pure Python below the Qt code; no
-  network, no git. See [CHIPS.md](CHIPS.md).
+  `with_provenance` hangs each candidate's `MergedChip` on it), `linkout`
+  (the address for a mark on a marking site, and the check a document's own
+  address has to pass). Pure Python below the Qt code; no network, no git. See [CHIPS.md](CHIPS.md).
 - **`launcher/`** — `ToolLauncher` (subprocess) + `catalog` (configured tools).
 
 ## Measuring it
