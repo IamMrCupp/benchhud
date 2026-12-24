@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.41.1](https://github.com/IamMrCupp/benchhud/compare/v0.41.0...v0.41.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **overlay:** a filled case isn't clipped, holds its width in any font, and the Qt value clears its caption ([dc9af1a](https://github.com/IamMrCupp/benchhud/commit/dc9af1af815e96987702615cb2e462b2166d493e))
+* **overlay:** instrument pages fill their source and keep the label clear of its digits ([ee2bc30](https://github.com/IamMrCupp/benchhud/commit/ee2bc3014481d671bf45c8ccb3036e4a10bcacef))
+* **overlay:** refit the instrument once its font loads and on resize ([17a173f](https://github.com/IamMrCupp/benchhud/commit/17a173fde3063359952b5509620ab8e83828afe9))
+
 ## [0.41.0](https://github.com/IamMrCupp/benchhud/compare/v0.40.0...v0.41.0) (2026-12-24)
 
 
