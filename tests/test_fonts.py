@@ -6,8 +6,7 @@ from importlib.resources import files
 
 from PySide6.QtGui import QFontDatabase
 
-from benchhud.overlay.graph import _legend_font
-from benchhud.overlay.telemetry import _label_font
+from benchhud.overlay.instrument import _label_font
 from benchhud.shell.fonts import apply_ui_font, seven_segment_family, stream_font, ui_font_family
 from benchhud.shell.panels.power import _build_style, _lcd_font_family
 
@@ -76,6 +75,6 @@ def test_stream_text_keeps_the_platform_font(qapp) -> None:
     try:
         assert stream_font().family() == system
         assert _label_font(14).family() == system
-        assert _legend_font(14).family() == system
+        assert _label_font(9, 1.2).family() == system
     finally:
         qapp.setFont(previous)

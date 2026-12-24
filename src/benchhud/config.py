@@ -215,6 +215,11 @@ class TelemetryOverlayConfig:
     scale: float = 1.0
     # Overlay alpha — below 1.0 lets the board show through the readout.
     opacity: float = 1.0
+    # How the instrument looks, on the burnt-in overlay and the browser-source
+    # pages alike (#611): a name from benchhud.overlay.instrument_theme.THEMES.
+    theme: str = "graphite"
+    # The four PSU readouts in one row ("strip") or in a 2x2 grid ("compact").
+    layout: str = "strip"
 
 
 @dataclass
@@ -622,7 +627,7 @@ class Config:
             "telemetry_overlay",
             cfg.telemetry_overlay,
             _table(data, "telemetry_overlay"),
-            ("enabled", "corner", "show_psu", "show_dmm", "scale", "opacity"),
+            ("enabled", "corner", "show_psu", "show_dmm", "scale", "opacity", "theme", "layout"),
         )
         _apply(
             "graph_overlay",

@@ -14,8 +14,10 @@ The choice is saved to `[shell] appearance` in `config.toml` (`"system"`,
 existing rig doesn't turn white the first time it meets a light-mode OS.
 
 The instrument screens don't change with it: the meter's LCD cells, the power
-chart and the power-on signature image keep their colours, because they match the
-stream overlays — and a scope's channel colours need a dark screen to read.
+chart and the power-on signature image keep their colours, because a scope's
+channel colours need a dark screen to read. The on-stream meter and graph have
+their own themes, picked separately: see
+[How it looks](BROWSER-SOURCES.md#how-it-looks).
 
 ## Custom themes
 

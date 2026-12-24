@@ -1,0 +1,144 @@
+"""The instrument pages' drawing script, run for real in Node (#611).
+
+``instrument.js`` dresses the meter, graph and instrument pages from the theme
+benchhud sends and draws the trend. Run against small stand-ins for the DOM and
+a canvas (``instrument_harness.js``), like ``panel.js`` in ``test_panel_js``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+from benchhud.browser_sources.payloads import graph_payload
+from benchhud.instruments.power_history import PowerSample
+from benchhud.overlay.instrument_theme import MONO_LINE_STYLES, THEMES, page_theme
+
+HARNESS = Path(__file__).with_name("instrument_harness.js")
+
+
+@pytest.fixture(scope="module")
+def node() -> str:
+    found = shutil.which("node")
+    if found is None:
+        if os.environ.get("CI"):
+            pytest.fail("node is missing: the pages' script can't be tested")
+        pytest.skip("node is not installed")
+    return found
+
+
+@pytest.fixture
+def run(node, tmp_path):
+    script = files("benchhud.resources").joinpath("web", "instrument.js")
+
+    def go(**scenario) -> dict:
+        scenario_file = tmp_path / "scenario.json"
+        scenario_file.write_text(json.dumps(scenario))
+        done = subprocess.run(
+            [node, str(HARNESS), str(script), str(scenario_file)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)
+
+    return go
+
+
+def test_the_theme_sets_its_custom_properties_and_body_classes(run) -> None:
+    theme = page_theme("amber-vfd", "compact")
+    did = run(theme=theme)
+    assert did["properties"] == theme["variables"]
+    assert did["classes"] == ["layout-compact", "mono"]
+
+
+def test_only_custom_properties_are_ever_set(run) -> None:
+    theme = page_theme("graphite", "strip")
+    theme["variables"]["color"] = "red"
+    did = run(theme=theme)
+    assert "color" not in did["properties"]
+    assert did["classes"] == ["layout-strip"]
+
+
+def test_the_unlit_segments_are_eights_under_every_digit(run) -> None:
+    did = run(ghosts=["3.297", "-0.12", "OL.", "1"])
+    assert did["ghosts"] == ["8.888", "88.88", "OL.", "8"]
+
+
+def test_a_placeholder_shows_no_unlit_segments(run) -> None:
+    assert run(digits="")["digits"] == {"lit": "—", "ghost": ""}
+    assert run(digits="5.02")["digits"] == {"lit": "5.02", "ghost": "8.88"}
+
+
+def _graph(look: str) -> dict:
+    samples = [PowerSample(t=float(i), voltage=5.0, current=0.1 * (i % 3)) for i in range(6)]
+    return graph_payload(samples, 60.0, look=look)
+
+
+def test_the_legend_carries_values_or_only_names(run) -> None:
+    data = _graph("graphite")
+    with_values = run(legend={"data": data, "labelsOnly": False})["legend"]
+    assert [entry["text"] for entry in with_values] == ["V 5.00 V", "A 0.200 A", "W 1.00 W"]
+    names = run(legend={"data": data, "labelsOnly": True})["legend"]
+    assert [entry["text"] for entry in names] == ["V", "A", "W"]
+
+
+def test_a_one_colour_legend_shows_the_dashed_line(run) -> None:
+    legend = run(legend={"data": _graph("phosphor"), "labelsOnly": True})["legend"]
+    assert [entry["dashed"] for entry in legend] == [False, False, True]
+    assert {entry["colour"] for entry in legend} == {THEMES["phosphor"].digits}
+
+
+def test_one_colour_lines_are_drawn_in_their_own_styles(run) -> None:
+    strokes = run(graph=_graph("teal-vfd"))["strokes"]
+    lines = strokes[-3:]  # after the grid
+    assert {line["stroke"] for line in lines} == {THEMES["teal-vfd"].digits}
+    for line, (width, dash, alpha) in zip(lines, MONO_LINE_STYLES, strict=True):
+        assert line["width"] == pytest.approx(1.8 * width)
+        assert line["alpha"] == pytest.approx(alpha)
+        assert line["dash"] == pytest.approx([d * 1.8 * width for d in dash])
+        assert line["blur"] == pytest.approx(6 * THEMES["teal-vfd"].glow)
+
+
+def test_series_coloured_lines_are_solid_and_glow_with_the_theme(run) -> None:
+    data = _graph("graphite")
+    lines = run(graph=data)["strokes"][-3:]
+    assert [line["stroke"] for line in lines] == [s["colour"] for s in data["series"]]
+    assert all(line["dash"] == [] and line["alpha"] == 1 for line in lines)
+    assert all(line["blur"] == pytest.approx(6 * THEMES["graphite"].glow) for line in lines)
+
+
+def test_classic_draws_without_glow(run) -> None:
+    lines = run(graph=_graph("classic"))["strokes"][-3:]
+    assert all(line["blur"] == 0 for line in lines)
+
+
+def test_a_case_wider_than_its_source_is_scaled_down_to_fit(run) -> None:
+    """The old 400 x 200 meter source and the strip meter (526 wide), #611."""
+    fit = run(fit={"source": [400, 200], "natural": [526, 139]})["fit"]
+    assert fit["scale"] == pytest.approx((400 - 16) / 526)
+    assert fit["transform"] == f"scale({(400 - 16) / 526:.3f})"
+
+
+def test_a_case_that_fits_is_left_at_its_own_size(run) -> None:
+    """Measured unscaled each time, so a source made bigger drops the old scale."""
+    fit = run(fit={"source": [800, 400], "natural": [526, 139]})["fit"]
+    assert fit == {"scale": 1, "transform": ""}
+
+
+def test_the_height_limits_the_scale_too(run) -> None:
+    fit = run(fit={"source": [600, 116], "natural": [300, 200]})["fit"]
+    assert fit["scale"] == pytest.approx(0.5)
+
+
+def test_the_dmm_label_drops_its_mode_when_there_is_none(run) -> None:
+    """Same rule as dmm_label in the burnt-in overlay: never "DMM DMM"."""
+    assert run(dmmLabels=["VOLT:DC", "DMM", ""])["dmmLabels"] == ["DMM VOLT:DC", "DMM", "DMM"]

@@ -65,6 +65,7 @@ from benchhud.browser_sources.control import (
 )
 from benchhud.browser_sources.payloads import (
     graph_payload,
+    instrument_payload,
     job_payload,
     job_reply,
     jobs_payload,
@@ -129,8 +130,9 @@ from benchhud.overlay.composite import (
     compose,
 )
 from benchhud.overlay.graph import draw_graph_overlay
+from benchhud.overlay.instrument import draw_instrument_overlay
 from benchhud.overlay.reference import compare as compare_reference
-from benchhud.overlay.telemetry import Footprint, MeterReadout, draw_telemetry_overlay_sized
+from benchhud.overlay.telemetry import MeterReadout, draw_telemetry_overlay_sized
 from benchhud.overlay.transform import RegistrationTransform
 from benchhud.recon import (
     Engagement,
@@ -1914,27 +1916,23 @@ class MainWindow(QMainWindow):
         self._publish_frame(on_air)
 
     def _apply_overlays(self, frame):
-        """Burn the on-stream overlays onto the frame: meter readout, then power graph.
+        """Burn the on-stream overlays onto the frame: meter readout, power graph.
 
-        When both share a corner, the graph stacks past the readout rather than
-        covering it, at the readout's width so their edges line up (#196).
+        In the same corner they're one instrument, one case (#611). Apart, each
+        is its own case in the same theme.
         """
         meter = self._config.telemetry_overlay
         graph = self._config.graph_overlay
-        footprint = Footprint(0, 0)
-        if meter.enabled:
-            frame, footprint = draw_telemetry_overlay_sized(frame, self._meter_readout(), meter)
-        if graph.enabled:
-            stacked = meter.enabled and meter.corner == graph.corner and footprint.width > 0
-            frame = draw_graph_overlay(
-                frame,
-                self.power_panel.chart.history.samples(),
-                graph,
-                stack=footprint.height if stacked else 0,
-                width=footprint.width if stacked else None,
-                margin=footprint.margin if stacked else None,
-                reference=self.power_panel.chart.reference,
+        samples = self.power_panel.chart.history.samples()
+        reference = self.power_panel.chart.reference
+        if meter.enabled and graph.enabled and meter.corner == graph.corner:
+            return draw_instrument_overlay(
+                frame, self._meter_readout(), samples, meter, graph, reference=reference
             )
+        if meter.enabled:
+            frame, _ = draw_telemetry_overlay_sized(frame, self._meter_readout(), meter)
+        if graph.enabled:
+            frame = draw_graph_overlay(frame, samples, graph, reference=reference, look=meter.theme)
         return frame
 
     def _meter_readout(self) -> MeterReadout:
@@ -2979,15 +2977,19 @@ class MainWindow(QMainWindow):
         """Hand the meter and graph pages the readings the docks just drew."""
         if self._browser_server is None:
             return
-        self._browser_hub.publish("meter", meter_payload(self._meter_readout()))
-        self._browser_hub.publish(
-            "graph",
-            graph_payload(
-                self.power_panel.chart.history.samples(),
-                self._config.graph_overlay.window_seconds,
-                reference=self.power_panel.chart.reference,
-            ),
+        look = self._config.telemetry_overlay.theme
+        layout = self._config.telemetry_overlay.layout
+        meter = meter_payload(self._meter_readout(), look=look, layout=layout)
+        graph = graph_payload(
+            self.power_panel.chart.history.samples(),
+            self._config.graph_overlay.window_seconds,
+            reference=self.power_panel.chart.reference,
+            look=look,
+            layout=layout,
         )
+        self._browser_hub.publish("meter", meter)
+        self._browser_hub.publish("graph", graph)
+        self._browser_hub.publish("instrument", instrument_payload(meter, graph))
 
     def _publish_job(self) -> None:
         """Hand the job-card page the selected job (its whitelisted fields only)."""

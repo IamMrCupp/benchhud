@@ -101,8 +101,9 @@ current_threshold_a = 1.0
 
 [telemetry_overlay]
 # Burn the live power/DMM readings into the composited (streamed) frame — the
-# on-stream copy of the meter dock, in the same 7-segment LCD style. Off by
-# default (the app shows the meter locally regardless); flip on when streaming.
+# on-stream copy of the meter dock, as one 7-segment instrument with the power
+# graph. Off by default (the app shows the meter locally regardless); flip on
+# when streaming.
 enabled = false
 corner = "bottom-left" # bottom-left | bottom-right | top-left | top-right
 show_psu = true        # VOLTAGE / CURRENT / POWER / MAX CURRENT
@@ -110,6 +111,11 @@ show_dmm = true        # the DMM header line
 # The readout auto-scales to the frame (tuned for 1280 wide); these adjust it.
 scale = 1.0            # size multiplier on top of the automatic scaling
 opacity = 1.0          # below 1.0 lets the board show through the readout
+# How the instrument looks, here and on the meter/graph/instrument browser
+# sources: graphite | burnwright | aluminium | amber-vfd | teal-vfd | phosphor
+# | red-led | classic
+theme = "graphite"
+layout = "strip"       # strip (readouts in one row) | compact (2x2)
 
 [graph_overlay]
 # Burn the live V/A/W power trend (the meter dock's chart) into the streamed

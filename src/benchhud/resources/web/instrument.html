@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>benchhud · instrument</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script src="/static/instrument.js"></script>
+</head>
+<body class="layout-strip">
+<div class="case instrument live">
+  <div class="glass dmm">
+    <span class="mode" data-dmm-mode>DMM</span>
+    <span class="digits" data-dmm-value><span class="ghost"></span><span class="lit">—</span></span>
+    <span class="unit" data-dmm-unit></span>
+  </div>
+  <div class="glass cells">
+    <div class="cell voltage"><div class="caption">VOLTAGE</div><div class="reading"><span class="digits" data-q="voltage"><span class="ghost"></span><span class="lit">—</span></span><span class="unit">V</span></div></div>
+    <div class="cell current"><div class="caption">CURRENT</div><div class="reading"><span class="digits" data-q="current"><span class="ghost"></span><span class="lit">—</span></span><span class="unit">A</span></div></div>
+    <div class="cell power"><div class="caption">POWER</div><div class="reading"><span class="digits" data-q="power"><span class="ghost"></span><span class="lit">—</span></span><span class="unit">W</span></div></div>
+    <div class="cell max_current"><div class="caption">MAX CURRENT</div><div class="reading"><span class="digits" data-q="max_current"><span class="ghost"></span><span class="lit">—</span></span><span class="unit">A</span></div></div>
+  </div>
+  <div class="glass trend">
+    <div class="legend labels-only" data-legend></div>
+    <canvas data-plot></canvas>
+  </div>
+</div>
+<script>
+"use strict";
+const CASE = document.querySelector(".case");
+// The meter and the graph as one instrument (#611): one case, one feed. The
+// readouts carry the live values, so the legend only names the lines.
+const unit = document.querySelector(".instrument");
+const canvas = document.querySelector("[data-plot]");
+const legend = document.querySelector("[data-legend]");
+subscribe("instrument", (data) => {
+  if (data) applyTheme(data.theme);
+  renderMeter(unit, data ? data.meter : null);
+  renderLegend(legend, data ? data.graph : null, true);
+  drawGraph(canvas, data ? data.graph : null);
+  fitToSource(CASE);
+});
+</script>
+</body>
+</html>

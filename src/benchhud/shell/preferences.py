@@ -57,6 +57,8 @@ from benchhud.local_services import INTAKE, PARTS, LocalService
 from benchhud.local_services import find as find_local_service
 from benchhud.output import softcam_register
 from benchhud.output.loopback_probe import LoopbackNode, loopback_nodes
+from benchhud.overlay.instrument_theme import DEFAULT_LAYOUT, DEFAULT_THEME
+from benchhud.overlay.instrument_theme import THEMES as INSTRUMENT_THEMES
 from benchhud.shell.qt_util import fit_combo_popup, grow_fields
 from benchhud.shell.tool_picker import ToolPickerDialog
 from benchhud.terminal import SUPPORTED as TERMINAL_SUPPORTED
@@ -103,6 +105,11 @@ _OVERLAY_CORNERS = (
     ("Bottom right", "bottom-right"),
     ("Top left", "top-left"),
     ("Top right", "top-right"),
+)
+#: The on-stream instrument's layouts (#611), first is the default.
+_OVERLAY_LAYOUTS = (
+    ("Strip: readouts in one row", "strip"),
+    ("Compact: readouts 2 x 2", "compact"),
 )
 _BOARD_VIEWERS = (
     ("Auto (any installed)", "auto"),
@@ -323,6 +330,25 @@ class PreferencesDialog(QDialog):
         self.overlay_scale.setToolTip("Size multiplier on top of the automatic frame scaling")
         self.overlay_opacity = _ratio_spin(0.1, 1.0, overlay.opacity)
         self.overlay_opacity.setToolTip("Below 1.0 lets the board show through the readout")
+        self.overlay_theme = QComboBox()
+        for name, look in INSTRUMENT_THEMES.items():
+            self.overlay_theme.addItem(look.label, name)
+        theme_idx = self.overlay_theme.findData(overlay.theme)
+        self.overlay_theme.setCurrentIndex(theme_idx if theme_idx >= 0 else 0)
+        self.overlay_theme.setToolTip(
+            "How the meter and graph look on stream: the burnt-in overlay and the "
+            "meter, graph and instrument browser sources"
+        )
+        fit_combo_popup(self.overlay_theme)
+        self.overlay_layout = QComboBox()
+        for label, data in _OVERLAY_LAYOUTS:
+            self.overlay_layout.addItem(label, data)
+        self.overlay_layout.setToolTip(
+            "The four PSU readouts in one row, or in a 2 x 2 grid for a narrower case"
+        )
+        layout_idx = self.overlay_layout.findData(overlay.layout)
+        self.overlay_layout.setCurrentIndex(layout_idx if layout_idx >= 0 else 0)
+        fit_combo_popup(self.overlay_layout)
 
         graph = self._config.graph_overlay
         self.graph_enabled = QCheckBox("Overlay the live power graph (V / A / W) on the output")
@@ -339,7 +365,15 @@ class PreferencesDialog(QDialog):
         self.graph_window.setSuffix(" s")
         self.graph_window.setToolTip("How much history the on-stream graph shows")
         self.graph_scale = _ratio_spin(0.3, 4.0, graph.scale)
+        self.graph_scale.setToolTip(
+            "Size multiplier on top of the automatic frame scaling. In the meter "
+            "overlay's corner, this sets the graph's height inside the one case"
+        )
         self.graph_opacity = _ratio_spin(0.1, 1.0, graph.opacity)
+        self.graph_opacity.setToolTip(
+            "Below 1.0 lets the board show through. In the meter overlay's corner the "
+            "two are one case, drawn at the overlay's opacity instead"
+        )
 
         sources = self._config.browser_sources
         self.browser_sources_enabled = QCheckBox("Serve panels to OBS as Browser sources")
@@ -387,6 +421,8 @@ class PreferencesDialog(QDialog):
         form.addRow("", self.overlay_show_dmm)
         form.addRow("Overlay size", self.overlay_scale)
         form.addRow("Overlay opacity", self.overlay_opacity)
+        form.addRow("Overlay theme", self.overlay_theme)
+        form.addRow("Overlay layout", self.overlay_layout)
         form.addRow(self.graph_enabled)
         form.addRow("Graph position", self.graph_corner)
         form.addRow("Graph history", self.graph_window)
@@ -1064,6 +1100,8 @@ class PreferencesDialog(QDialog):
         self._config.telemetry_overlay.show_dmm = self.overlay_show_dmm.isChecked()
         self._config.telemetry_overlay.scale = self.overlay_scale.value()
         self._config.telemetry_overlay.opacity = self.overlay_opacity.value()
+        self._config.telemetry_overlay.theme = self.overlay_theme.currentData() or DEFAULT_THEME
+        self._config.telemetry_overlay.layout = self.overlay_layout.currentData() or DEFAULT_LAYOUT
         self._config.graph_overlay.enabled = self.graph_enabled.isChecked()
         self._config.graph_overlay.corner = self.graph_corner.currentData() or "bottom-right"
         self._config.graph_overlay.window_seconds = float(self.graph_window.value())

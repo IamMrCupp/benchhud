@@ -7,7 +7,7 @@ import numpy as np
 from benchhud.config import Config, GraphOverlayConfig, TelemetryOverlayConfig
 from benchhud.instruments.power_history import PowerSample
 from benchhud.overlay.graph import build_graph_model, draw_graph_overlay, render_graph_image
-from benchhud.overlay.telemetry import blit_rgba, draw_telemetry_overlay_sized
+from benchhud.overlay.telemetry import blit_rgba
 
 
 def _samples(n: int = 20, dt: float = 1.0) -> list[PowerSample]:
@@ -113,89 +113,72 @@ def test_stack_moves_an_overlay_off_its_corner_edge():
     assert top[50, 0].any() and not top[0, 0].any()
 
 
-def test_window_stacks_the_graph_beside_the_meter_in_a_shared_corner(qtbot):
-    """Both overlays in one corner: the graph sits above the meter, never on it."""
+def _painted(frame: np.ndarray) -> tuple[int, int, int, int]:
+    """The painted area's first and last row and column."""
+    where = np.argwhere(frame.any(axis=2))
+    return (
+        int(where[:, 0].min()),
+        int(where[:, 0].max()),
+        int(where[:, 1].min()),
+        int(where[:, 1].max()),
+    )
+
+
+def _window(qtbot, meter_corner: str | None, graph_corner: str | None, graph_scale: float = 1.0):
     from benchhud.shell.main_window import MainWindow
 
     config = Config()
-    config.telemetry_overlay = TelemetryOverlayConfig(enabled=True, corner="bottom-left")
-    config.graph_overlay = GraphOverlayConfig(enabled=True, corner="bottom-left", opacity=1.0)
+    if meter_corner:
+        config.telemetry_overlay = TelemetryOverlayConfig(enabled=True, corner=meter_corner)
+    if graph_corner:
+        config.graph_overlay = GraphOverlayConfig(
+            enabled=True, corner=graph_corner, opacity=1.0, scale=graph_scale
+        )
     window = MainWindow(config)
     qtbot.addWidget(window)
     for s in _samples():
         window.power_panel.chart.add_reading(s.voltage, s.current, s.t)
+    return window
 
-    only_meter = Config()
-    only_meter.telemetry_overlay = config.telemetry_overlay
-    meter_window = MainWindow(only_meter)
-    qtbot.addWidget(meter_window)
 
-    both = window._apply_overlays(_frame())
-    meter = meter_window._apply_overlays(_frame())
-    meter_top = np.argwhere(meter.any(axis=2))[:, 0].min()
-    both_top = np.argwhere(both.any(axis=2))[:, 0].min()
-    assert both_top < meter_top  # the graph added rows above the meter
-    # The meter's own pixels are untouched by the graph.
-    assert np.array_equal(both[meter_top:], meter[meter_top:])
+def test_a_shared_corner_draws_one_instrument(qtbot):
+    """#611: meter and graph in one corner are one case, the meter's width, with
+    no gap between the readouts and the trend."""
+    for corner in ("bottom-left", "top-right"):
+        both = _window(qtbot, corner, corner)._apply_overlays(_frame())
+        meter = _window(qtbot, corner, None)._apply_overlays(_frame())
+        b_top, b_bottom, b_left, b_right = _painted(both)
+        m_top, m_bottom, m_left, m_right = _painted(meter)
+        assert (b_left, b_right) == (m_left, m_right), corner
+        assert b_bottom - b_top > m_bottom - m_top, corner  # the trend added height
+        rows = both[b_top : b_bottom + 1, b_left : b_right + 1].any(axis=(1, 2))
+        assert rows.all(), corner  # one case: no empty row splits it in two
+
+
+def test_the_graph_size_sets_the_trend_height_in_a_shared_corner(qtbot):
+    short = _window(qtbot, "bottom-left", "bottom-left", 0.6)._apply_overlays(_frame())
+    tall = _window(qtbot, "bottom-left", "bottom-left", 1.4)._apply_overlays(_frame())
+    s_top, s_bottom, s_left, s_right = _painted(short)
+    t_top, t_bottom, t_left, t_right = _painted(tall)
+    assert (s_left, s_right) == (t_left, t_right)  # the meter sets the width
+    assert t_bottom - t_top > s_bottom - s_top
+
+
+def test_apart_the_meter_and_graph_are_each_their_own_case(qtbot):
+    out = _window(qtbot, "bottom-left", "top-right")._apply_overlays(_frame())
+    left = out[:, : out.shape[1] // 2]
+    right = out[:, out.shape[1] // 2 :]
+    assert left[out.shape[0] // 2 :].any() and not left[: out.shape[0] // 2].any()
+    assert right[: out.shape[0] // 2].any() and not right[out.shape[0] // 2 :].any()
 
 
 def test_a_fixed_width_sets_the_panel_width():
     model = build_graph_model(_samples(), 60)
     assert render_graph_image(model, width=272).width() == 272
     assert render_graph_image(model, width=500).width() == 500
-    assert render_graph_image(model).width() == 336  # unstacked: its own natural size
-
-
-def test_the_legend_shrinks_to_fit_a_narrow_panel():
-    """Shrunk to a small meter's width, the legend's text shrinks rather than overflowing."""
-    from PySide6.QtGui import QFontMetrics
-
-    from benchhud.overlay.graph import _fit_legend_font, _legend_texts
-
-    texts = _legend_texts((12.34, 0.567, 6.99))
-    roomy = _fit_legend_font(texts, 13, 16, 400)
-    tight = _fit_legend_font(texts, 13, 16, 200)
-    assert roomy.pixelSize() == 13  # untouched when it fits
-    assert tight.pixelSize() < 13
-    metrics = QFontMetrics(tight)
-    assert sum(metrics.horizontalAdvance(t) for t in texts) + 2 * 16 <= 200
-
-
-def _columns(frame: np.ndarray, rows: slice) -> tuple[int, int]:
-    """First and last painted column within ``rows``."""
-    cols = np.argwhere(frame[rows].any(axis=2))[:, 1]
-    return int(cols.min()), int(cols.max())
-
-
-def test_stacked_graph_lines_up_with_the_meter(qtbot):
-    """#196: in the same corner, the graph matches the meter's width and inset,
-    even when the two are sized differently in Preferences."""
-    from benchhud.shell.main_window import MainWindow
-
-    for corner in ("top-right", "bottom-left"):
-        for graph_scale in (1.0, 1.4, 0.6):
-            config = Config()
-            config.telemetry_overlay = TelemetryOverlayConfig(enabled=True, corner=corner)
-            config.graph_overlay = GraphOverlayConfig(
-                enabled=True, corner=corner, opacity=1.0, scale=graph_scale
-            )
-            window = MainWindow(config)
-            qtbot.addWidget(window)
-            for s in _samples():
-                window.power_panel.chart.add_reading(s.voltage, s.current, s.t)
-
-            _, footprint = draw_telemetry_overlay_sized(
-                _frame(), window._meter_readout(), config.telemetry_overlay
-            )
-            out = window._apply_overlays(_frame())
-            h = out.shape[0]
-            if corner.startswith("top"):
-                meter_rows = slice(0, footprint.height)
-                graph_rows = slice(footprint.height, h)
-            else:
-                meter_rows = slice(h - footprint.height, h)
-                graph_rows = slice(0, h - footprint.height)
-            assert _columns(out, graph_rows) == _columns(out, meter_rows), (corner, graph_scale)
+    natural = render_graph_image(model).width()  # on its own: its natural size
+    assert 300 < natural < 420
+    assert render_graph_image(model, 2.0).width() > natural
 
 
 def test_graph_overlay_config_round_trips():
