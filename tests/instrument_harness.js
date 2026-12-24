@@ -100,4 +100,16 @@ if (scenario.fit) {
   el.style.transform = "scale(0.5)"; // left over from a smaller source
   out.fit = { scale: vm.runInContext("fitToSource", sandbox)(el), transform: el.style.transform };
 }
+if (scenario.fitThenGraph) {
+  const f = scenario.fitThenGraph;
+  sandbox.window.innerWidth = f.source[0];
+  sandbox.window.innerHeight = f.source[1];
+  const el = element({
+    getBoundingClientRect() { return el.style.transform ? { width: 0, height: 0 } : { width: f.natural[0], height: f.natural[1] }; },
+  });
+  vm.runInContext("fitToSource", sandbox)(el);
+  const canvas = { clientWidth: 300, clientHeight: 100, getContext: context };
+  vm.runInContext("drawGraph", sandbox)(canvas, f.graph);
+  out.canvas = { width: canvas.width, height: canvas.height };
+}
 process.stdout.write(JSON.stringify(out));

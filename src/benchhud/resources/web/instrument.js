@@ -28,8 +28,13 @@ function applyTheme(theme) {
 // cut it off (#611). The body's padding is kept clear on every side.
 const SOURCE_MARGIN = 16;
 
+// The case's scale as last fitted. The graph draws its canvas at this many
+// pixels per CSS pixel too, or a case scaled up would stretch a small bitmap.
+let caseScale = 1;
+
 function fitToSource(el) {
   el.style.transform = "";
+  caseScale = 1;
   const box = el.getBoundingClientRect();
   if (!box.width || !box.height) return 1;
   const scale = Math.min(
@@ -39,6 +44,7 @@ function fitToSource(el) {
   if (scale > 0 && Math.abs(scale - 1) > 0.001) {
     el.style.transformOrigin = "top left";
     el.style.transform = `scale(${scale.toFixed(3)})`;
+    caseScale = scale;
   }
   return scale;
 }
@@ -102,7 +108,7 @@ function cssVar(name, fallback) {
 // The trend: grid, the known-good curve (#263), then V, A, W. Each line is
 // already normalised (x, y in 0..1, its own vertical range).
 function drawGraph(canvas, data) {
-  const ratio = window.devicePixelRatio || 1;
+  const ratio = (window.devicePixelRatio || 1) * Math.max(1, caseScale);
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = Math.round(w * ratio);
   canvas.height = Math.round(h * ratio);

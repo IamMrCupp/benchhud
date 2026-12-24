@@ -38,25 +38,27 @@ background, so there's no chroma key to set up — it layers straight over the
 scope.
 
 Each page fills its source, keeping its shape: size the source to the space it
-should take and the case scales to match, edge to edge less an 8 px margin. A
-source 400 wide gets a case 384 wide, the width of a card in a 400-wide source
-beside it. A source smaller than the case shows all of it, smaller, rather
-than cutting it off.
+should take and the case scales to match, less an 8 px margin on every side. It
+fills the width when the source is at least as tall as the case's shape needs
+(the height otherwise), so a 400 × 360 source gets a compact instrument 384
+wide, the width of a card in a 400-wide source beside it. A source smaller than
+the case shows all of it, smaller, rather than cutting it off.
 
-Natural sizes, at 1×, with the readouts in a strip / in 2 × 2 (see below):
+Natural sizes, at 1×, with the readouts in a strip / in 2 × 2 (see below), give
+or take a couple of pixels with the fonts on the machine:
 
 | Page | Strip | Compact |
 |---|---|---|
-| `instrument` | 526 × 261 | 368 × 312 |
-| `meter` | 526 × 143 | 368 × 194 |
-| `graph` | 376 × 182 | 376 × 182 |
+| `instrument` | about 526 × 261 | about 399 × 312 |
+| `meter` | about 526 × 143 | about 399 × 194 |
+| `graph` | about 376 × 182 | about 376 × 182 |
 
-The one-colour themes add a legend line to the instrument, 18 px taller.
+The one-colour themes add a legend line to the instrument, about 18 px taller.
 
-A source with the same shape as the case shows it at its sharpest. The DMM line
-has room for the meter's longest mode and a typical reading built in, so the
-case keeps its shape as the mode changes; an unusually long reading (resistance
-in MΩ, say `1.23457e+06`) widens it, and the case scales down a little to fit.
+The DMM line holds room for the meter's widest mode (`CURR:DC`) and a
+full-resolution reading (`-88.8888`), so the case keeps its shape as the mode and
+reading change. A reading with an exponent (capacitance always has one, say
+`1.234e-06`) is wider still: the case widens and scales down a little to fit.
 
 ## How it looks
 

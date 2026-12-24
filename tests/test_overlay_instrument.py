@@ -282,3 +282,15 @@ def test_the_rendered_array_is_cached_and_read_only(qtbot):
     assert instrument_bgra.cache_info().hits == 1
     assert not first.flags.writeable
     assert instrument_bgra(MeterPart(dmm=None, cells=()), None) is None
+
+
+@pytest.mark.parametrize("scale", [0.5, 1.0, 1.7, 2.5])
+@pytest.mark.parametrize("layout_name", ["strip", "compact"])
+def test_a_readouts_value_starts_below_its_caption(qtbot, scale, layout_name):
+    """#615: the digits' box starts under the caption's, and both fit the cell."""
+    from benchhud.overlay.instrument import _Layout, cell_rows
+
+    lay = _Layout(scale, layout_name == "compact", _meter())
+    caption_top, value_top = cell_rows(lay, 100.0)
+    assert value_top >= caption_top + lay.caption_h + 1
+    assert value_top + lay.value_h <= 100.0 + lay.cell_h

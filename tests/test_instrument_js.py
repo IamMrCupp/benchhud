@@ -122,10 +122,10 @@ def test_classic_draws_without_glow(run) -> None:
 
 
 def test_a_case_wider_than_its_source_is_scaled_down_to_fit(run) -> None:
-    """The old 400 x 200 meter source and the strip meter (526 wide), #611."""
-    fit = run(fit={"source": [400, 200], "natural": [526, 139]})["fit"]
-    assert fit["scale"] == pytest.approx((400 - 16) / 526)
-    assert fit["transform"] == f"scale({(400 - 16) / 526:.3f})"
+    """The old 400 x 200 meter source and the strip meter (510 wide), #611."""
+    fit = run(fit={"source": [400, 200], "natural": [510, 127]})["fit"]
+    assert fit["scale"] == pytest.approx((400 - 16) / 510)
+    assert fit["transform"] == f"scale({(400 - 16) / 510:.3f})"
 
 
 def test_a_smaller_case_is_scaled_up_to_fill_its_source(run) -> None:
@@ -137,8 +137,19 @@ def test_a_smaller_case_is_scaled_up_to_fill_its_source(run) -> None:
 
 def test_a_case_that_already_fills_its_source_is_left_alone(run) -> None:
     """Measured unscaled each time, so an old scale never lingers."""
-    fit = run(fit={"source": [542, 155], "natural": [526, 139]})["fit"]
+    fit = run(fit={"source": [526, 143], "natural": [510, 127]})["fit"]
     assert fit == {"scale": 1, "transform": ""}
+
+
+def test_a_scale_within_a_thousandth_of_one_is_left_alone(run) -> None:
+    fit = run(fit={"source": [526.3, 143.3], "natural": [510, 127]})["fit"]
+    assert fit["transform"] == ""
+
+
+def test_a_source_too_small_for_any_case_leaves_it_at_its_own_size(run) -> None:
+    """16 px or less leaves no room inside the margin: no scale of 0 or below."""
+    fit = run(fit={"source": [16, 16], "natural": [510, 127]})["fit"]
+    assert fit["transform"] == ""
 
 
 def test_the_height_limits_the_scale_too(run) -> None:
@@ -149,3 +160,15 @@ def test_the_height_limits_the_scale_too(run) -> None:
 def test_the_dmm_label_drops_its_mode_when_there_is_none(run) -> None:
     """Same rule as dmm_label in the burnt-in overlay: never "DMM DMM"."""
     assert run(dmmLabels=["VOLT:DC", "DMM", ""])["dmmLabels"] == ["DMM VOLT:DC", "DMM", "DMM"]
+
+
+def test_a_scaled_up_case_draws_its_graph_at_the_scaled_resolution(run) -> None:
+    """Otherwise the case's scale would stretch a small bitmap and the lines blur."""
+    up = run(
+        fitThenGraph={"source": [736, 216], "natural": [360, 100], "graph": _graph("graphite")}
+    )
+    assert up["canvas"] == {"width": 600, "height": 200}  # 300 x 100 CSS px at 2x
+    down = run(
+        fitThenGraph={"source": [200, 100], "natural": [360, 100], "graph": _graph("graphite")}
+    )
+    assert down["canvas"] == {"width": 300, "height": 100}  # never below 1:1
