@@ -32,7 +32,11 @@ const SOURCE_MARGIN = 16;
 // pixels per CSS pixel too, or a case scaled up would stretch a small bitmap.
 let caseScale = 1;
 
+// The case last fitted, so it can be fitted again without waiting for a message.
+let fitTarget = null;
+
 function fitToSource(el) {
+  fitTarget = el;
   el.style.transform = "";
   caseScale = 1;
   const box = el.getBoundingClientRect();
@@ -47,6 +51,20 @@ function fitToSource(el) {
     caseScale = scale;
   }
   return scale;
+}
+
+// Fit again when the source changes size, and once the 7-segment face is in.
+// A first fit can run before the font has loaded and measure the case too
+// narrow; filled to the source, it would then overflow it until the next
+// message (#615). `document.fonts.ready` can resolve before the load has even
+// started, so this asks for the face itself.
+function refit() {
+  if (fitTarget) fitToSource(fitTarget);
+}
+
+if (typeof window.addEventListener === "function") window.addEventListener("resize", refit);
+if (document.fonts && typeof document.fonts.load === "function") {
+  document.fonts.load('bold 34px "DSEG7"').then(refit, () => {});
 }
 
 // The unlit segments behind a value: every digit an 8, the rest kept, so the

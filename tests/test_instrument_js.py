@@ -172,3 +172,20 @@ def test_a_scaled_up_case_draws_its_graph_at_the_scaled_resolution(run) -> None:
         fitThenGraph={"source": [200, 100], "natural": [360, 100], "graph": _graph("graphite")}
     )
     assert down["canvas"] == {"width": 300, "height": 100}  # never below 1:1
+
+
+def test_the_case_is_fitted_again_once_the_font_loads_and_on_resize(run) -> None:
+    """#615: a fit before the 7-segment face is in measures the case too narrow;
+    filled to the source it would overflow until the next message."""
+    did = run(
+        refit={
+            "source": [400, 360],
+            "before": [352, 296],
+            "after": [383, 296],
+            "resized": [800, 720],
+        }
+    )["refit"]
+    assert "DSEG7" in did["asked"]
+    assert did["first"] == f"scale({384 / 352:.3f})"
+    assert did["afterFont"] == f"scale({384 / 383:.3f})"
+    assert did["afterResize"] == f"scale({784 / 383:.3f})"

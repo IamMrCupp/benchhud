@@ -155,7 +155,8 @@ body.layout-compact {
   letter-spacing: 0.14em;
 }
 
-.dmm .mode > span {
+.dmm .mode > span,
+.dmm .unit > span {
   grid-area: 1 / 1;
 }
 
@@ -169,6 +170,8 @@ body.layout-compact {
 }
 
 .dmm .unit {
+  display: inline-grid;
+  justify-items: start;
   min-width: 1.2em;
   font-size: 14px;
   font-weight: bold;
