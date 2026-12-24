@@ -61,10 +61,20 @@ body.offline .live {
   --digit-max-current: #00b8d9;
 }
 
+/* The instrument pages' body is the whole source, so a case scaled up to fill
+   it isn't clipped at the body's own height: the body's height is the case's
+   unscaled height, and a transform doesn't change layout (#615). Only these
+   pages set a layout class; the job card and now playing are left alone. */
+body.layout-strip,
+body.layout-compact {
+  box-sizing: border-box;
+  height: 100vh;
+}
+
 /* Brushed metal, lit from above: a top-to-bottom shade, fine horizontal
-   streaks over it, a lit lip along the top edge. */
-/* Always its natural size, however narrow the source: fitToSource scales it
-   down to fit instead of letting the browser squeeze the readouts. */
+   streaks over it, a lit lip along the top edge. Always its natural size,
+   whatever the source: fitToSource scales it to fill the source instead of
+   letting the browser squeeze the readouts. */
 .case {
   display: inline-grid;
   width: max-content;
@@ -130,12 +140,29 @@ body.offline .live {
   color: var(--dmm);
 }
 
+/* Room for the meter's longest mode token and a full-resolution reading built
+   in, so the case keeps one shape as the mode and reading change (CONT and oL,
+   CURR:DC and -0.00123 alike) and a page filling its source doesn't grow and
+   shrink with them (#615). The room is held by hidden copies of the widest
+   real strings in the same grid cell, so it's right in any font. A reading
+   with an exponent (capacitance, 1.234e-06) is wider still and widens it. */
 .dmm .mode {
   flex: 1;
+  display: inline-grid;
   color: var(--caption);
   font-size: 11px;
   font-weight: bold;
   letter-spacing: 0.14em;
+}
+
+.dmm .mode > span,
+.dmm .unit > span {
+  grid-area: 1 / 1;
+}
+
+.dmm .room,
+.digits .room {
+  visibility: hidden;
 }
 
 .dmm .digits {
@@ -143,6 +170,8 @@ body.offline .live {
 }
 
 .dmm .unit {
+  display: inline-grid;
+  justify-items: start;
   min-width: 1.2em;
   font-size: 14px;
   font-weight: bold;
@@ -181,11 +210,14 @@ body.offline .live {
   white-space: nowrap;
 }
 
+/* The 7-segment glyphs fill their line to the top, so without a gap a value
+   touches the caption above it (#615). */
 .cell .reading {
   display: flex;
   align-items: baseline;
   justify-content: flex-end;
   gap: 3px;
+  margin-top: 4px;
 }
 
 .cell .digits {

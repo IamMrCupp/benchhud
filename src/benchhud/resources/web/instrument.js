@@ -22,26 +22,49 @@ function applyTheme(theme) {
   document.body.classList.toggle("layout-strip", theme.layout !== "compact");
 }
 
-// Shrink the case to fit the source it's in, rather than let OBS cut it off.
-// A meter source sized 400 x 200 for the old look is narrower than the strip
-// (#611). Never scaled up: a source sized larger keeps the case at 1x, and OBS
-// scales a source itself.
+// Scale the case to fill the source it's in, keeping its shape: a source sized
+// to sit beside something else (a card below it, say) gets a case exactly that
+// wide (#615), and one smaller than the case shows all of it rather than let OBS
+// cut it off (#611). The body's padding is kept clear on every side.
 const SOURCE_MARGIN = 16;
 
+// The case's scale as last fitted. The graph draws its canvas at this many
+// pixels per CSS pixel too, or a case scaled up would stretch a small bitmap.
+let caseScale = 1;
+
+// The case last fitted, so it can be fitted again without waiting for a message.
+let fitTarget = null;
+
 function fitToSource(el) {
+  fitTarget = el;
   el.style.transform = "";
+  caseScale = 1;
   const box = el.getBoundingClientRect();
   if (!box.width || !box.height) return 1;
   const scale = Math.min(
-    1,
     (window.innerWidth - SOURCE_MARGIN) / box.width,
     (window.innerHeight - SOURCE_MARGIN) / box.height,
   );
-  if (scale < 1) {
+  if (scale > 0 && Math.abs(scale - 1) > 0.001) {
     el.style.transformOrigin = "top left";
     el.style.transform = `scale(${scale.toFixed(3)})`;
+    caseScale = scale;
   }
   return scale;
+}
+
+// Fit again when the source changes size, and once the 7-segment face is in.
+// A first fit can run before the font has loaded and measure the case too
+// narrow; filled to the source, it would then overflow it until the next
+// message (#615). `document.fonts.ready` can resolve before the load has even
+// started, so this asks for the face itself.
+function refit() {
+  if (fitTarget) fitToSource(fitTarget);
+}
+
+if (typeof window.addEventListener === "function") window.addEventListener("resize", refit);
+if (document.fonts && typeof document.fonts.load === "function") {
+  document.fonts.load('bold 34px "DSEG7"').then(refit, () => {});
 }
 
 // The unlit segments behind a value: every digit an 8, the rest kept, so the
@@ -103,7 +126,7 @@ function cssVar(name, fallback) {
 // The trend: grid, the known-good curve (#263), then V, A, W. Each line is
 // already normalised (x, y in 0..1, its own vertical range).
 function drawGraph(canvas, data) {
-  const ratio = window.devicePixelRatio || 1;
+  const ratio = (window.devicePixelRatio || 1) * Math.max(1, caseScale);
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = Math.round(w * ratio);
   canvas.height = Math.round(h * ratio);

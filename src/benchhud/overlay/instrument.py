@@ -470,6 +470,17 @@ def _draw_dmm(
     p.drawText(inner, _RIGHT, unit)
 
 
+def cell_rows(lay: _Layout, top: float) -> tuple[float, float]:
+    """Where a readout's caption and value start, for a cell starting at ``top``.
+
+    The value's box starts below the caption's, with a small gap: the 7-segment
+    glyphs fill their box to the top, so a box that started inside the caption's
+    would print the digits into it (#615). Both fit in ``lay.cell_h``.
+    """
+    caption_top = top + round(2 * lay.f)
+    return caption_top, caption_top + lay.caption_h + round(2 * lay.f)
+
+
 def _draw_cells(
     p: QPainter,
     g: QPainter | None,
@@ -496,14 +507,15 @@ def _draw_cells(
         colour = t.digits if t.digits is not None else series_colour
         p.setFont(lay.caption)
         p.setPen(QColor(t.caption) if t.mono else QColor(colour).darker(115))
+        caption_top, value_top = cell_rows(lay, top)
         p.drawText(
-            QRectF(x + lay.cell_pad, top + round(3 * lay.f), cell_w, lay.caption_h),
+            QRectF(x + lay.cell_pad, caption_top, cell_w, lay.caption_h),
             _TOP_LEFT,
             caption,
         )
         value_rect = QRectF(
             x,
-            top + round(2 * lay.f) + lay.caption_h,
+            value_top,
             cell_w - lay.cell_pad - lay.unit_w - round(3 * lay.f),
             lay.value_h,
         )

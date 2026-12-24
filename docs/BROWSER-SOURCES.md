@@ -37,19 +37,30 @@ In OBS: **+** → **Browser** → paste a URL. Every page has a transparent
 background, so there's no chroma key to set up — it layers straight over the
 scope.
 
-Sizes at 1×, with the readouts in a strip / in 2 × 2 (see below):
+Each page fills its source, keeping its shape: size the source to the space it
+should take and the case scales to match, less an 8 px margin on every side. It
+fills the width when the source is at least as tall as the case's shape needs
+(the height otherwise), so a 400 × 360 source gets a compact instrument 384
+wide, the width of a card in a 400-wide source beside it. A source smaller than
+the case shows all of it, smaller, rather than cutting it off.
+
+Natural sizes, at 1×, with the readouts in a strip / in 2 × 2 (see below). The
+labels use the machine's own sans-serif, so the compact width varies with it:
+about 399 with Helvetica, about 406 with DejaVu Sans.
 
 | Page | Strip | Compact |
 |---|---|---|
-| `instrument` | 540 × 280 | 340 × 330 |
-| `meter` | 540 × 140 | 330 × 190 |
-| `graph` | 400 × 200 | 400 × 200 |
+| `instrument` | about 526 × 261 | about 399 × 312 |
+| `meter` | about 526 × 143 | about 399 × 194 |
+| `graph` | about 376 × 182 | about 376 × 182 |
 
-The one-colour themes add a line for the graph's legend, which these allow
-for. In compact, the DMM line can be the widest thing in the case: a long
-reading (resistance in MΩ, say `1.23457e+06`) widens it to about 430. A source smaller than that isn't cut off: the page scales itself down to fit.
-So a meter source sized 400 × 200 for the old look still shows everything, just
-smaller. Make the source bigger to get it back to 1×.
+The one-colour themes add a legend line to the instrument, about 18 px taller.
+
+The DMM line holds room for the meter's widest mode (`CURR:DC`) and a
+full-resolution reading (`-88.8888`), so the case keeps its shape as the mode and
+reading change. A longer reading is wider still: one with an exponent
+(capacitance always has one, say `1.234e-06`) or nine characters
+(`-0.000123`). The case widens and scales down a little to fit.
 
 ## How it looks
 

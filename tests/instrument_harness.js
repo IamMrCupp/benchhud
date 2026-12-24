@@ -46,12 +46,23 @@ function context() {
   return ctx;
 }
 
+// The page's listeners: what it asked to hear about, so a scenario can fire them.
+const hooks = { resize: null, fontLoaded: null, fontAsked: null };
+
 const sandbox = {
   console,
-  window: { devicePixelRatio: 1, innerWidth: 0, innerHeight: 0 },
+  window: {
+    devicePixelRatio: 1,
+    innerWidth: 0,
+    innerHeight: 0,
+    addEventListener(name, fn) { if (name === "resize") hooks.resize = fn; },
+  },
   document: {
     createElement: () => element(),
     documentElement: { style: { setProperty(name, value) { properties[name] = value; } } },
+    fonts: {
+      load(spec) { hooks.fontAsked = spec; return { then(ok) { hooks.fontLoaded = ok; } }; },
+    },
     body: { classList: {
       toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
     } },
@@ -99,5 +110,36 @@ if (scenario.fit) {
   });
   el.style.transform = "scale(0.5)"; // left over from a smaller source
   out.fit = { scale: vm.runInContext("fitToSource", sandbox)(el), transform: el.style.transform };
+}
+if (scenario.fitThenGraph) {
+  const f = scenario.fitThenGraph;
+  sandbox.window.innerWidth = f.source[0];
+  sandbox.window.innerHeight = f.source[1];
+  const el = element({
+    getBoundingClientRect() { return el.style.transform ? { width: 0, height: 0 } : { width: f.natural[0], height: f.natural[1] }; },
+  });
+  vm.runInContext("fitToSource", sandbox)(el);
+  const canvas = { clientWidth: 300, clientHeight: 100, getContext: context };
+  vm.runInContext("drawGraph", sandbox)(canvas, f.graph);
+  out.canvas = { width: canvas.width, height: canvas.height };
+}
+if (scenario.refit) {
+  // Fitted while the font is missing, then the case grows when it arrives.
+  const f = scenario.refit;
+  sandbox.window.innerWidth = f.source[0];
+  sandbox.window.innerHeight = f.source[1];
+  let natural = f.before;
+  const el = element({
+    getBoundingClientRect() { return el.style.transform ? { width: 0, height: 0 } : { width: natural[0], height: natural[1] }; },
+  });
+  vm.runInContext("fitToSource", sandbox)(el);
+  out.refit = { asked: hooks.fontAsked, first: el.style.transform };
+  natural = f.after;
+  hooks.fontLoaded();
+  out.refit.afterFont = el.style.transform;
+  sandbox.window.innerWidth = f.resized[0];
+  sandbox.window.innerHeight = f.resized[1];
+  hooks.resize();
+  out.refit.afterResize = el.style.transform;
 }
 process.stdout.write(JSON.stringify(out));
