@@ -46,7 +46,8 @@ Sizes at 1×, with the readouts in a strip / in 2 × 2 (see below):
 | `graph` | 400 × 200 | 400 × 200 |
 
 The one-colour themes add a line for the graph's legend, which these allow
-for. A source smaller than that isn't cut off: the page scales itself down to fit.
+for. In compact, the DMM line can be the widest thing in the case: a long
+reading (resistance in MΩ, say `1.23457e+06`) widens it to about 430. A source smaller than that isn't cut off: the page scales itself down to fit.
 So a meter source sized 400 × 200 for the old look still shows everything, just
 smaller. Make the source bigger to get it back to 1×.
 
