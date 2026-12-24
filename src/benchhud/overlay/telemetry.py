@@ -238,12 +238,13 @@ def draw_telemetry_overlay_sized(
     model = build_model(readout, config, colours)
     if model.is_empty:
         return frame, Footprint(0, 0)
+    from benchhud.overlay.instrument import instrument_bgra
+
     scale = auto_scale(frame.shape[1]) * max(0.1, config.scale)
-    image = render_overlay_image(model, scale, look=config.theme, layout=config.layout)
-    if image.isNull() or image.width() == 0 or image.height() == 0:
+    pixels = instrument_bgra(meter_part(model), None, scale, config.theme, config.layout)
+    if pixels is None:
         return frame, Footprint(0, 0)
+    height, width = pixels.shape[:2]
     margin = max(4, round(16 * scale))
-    out = blit_rgba(frame, _qimage_to_bgra(image), config.corner, margin, opacity=config.opacity)
-    return out, Footprint(
-        min(image.width(), frame.shape[1]), min(image.height(), frame.shape[0]) + margin, margin
-    )
+    out = blit_rgba(frame, pixels, config.corner, margin, opacity=config.opacity)
+    return out, Footprint(min(width, frame.shape[1]), min(height, frame.shape[0]) + margin, margin)

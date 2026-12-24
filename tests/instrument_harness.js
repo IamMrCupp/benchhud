@@ -70,6 +70,9 @@ if (scenario.theme !== undefined) {
 if (scenario.ghosts) {
   out.ghosts = scenario.ghosts.map((v) => vm.runInContext("ghostOf", sandbox)(v));
 }
+if (scenario.dmmLabels) {
+  out.dmmLabels = scenario.dmmLabels.map((m) => vm.runInContext("dmmLabel", sandbox)(m));
+}
 if (scenario.digits !== undefined) {
   const el = digitsElement();
   vm.runInContext("setDigits", sandbox)(el, scenario.digits);

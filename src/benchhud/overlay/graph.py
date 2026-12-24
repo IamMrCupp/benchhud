@@ -30,7 +30,7 @@ from PySide6.QtGui import QImage
 from benchhud.config import GraphOverlayConfig
 from benchhud.instruments.power_history import PowerSample
 from benchhud.overlay.instrument_theme import DEFAULT_THEME
-from benchhud.overlay.telemetry import _qimage_to_bgra, auto_scale, blit_rgba
+from benchhud.overlay.telemetry import auto_scale, blit_rgba
 from benchhud.palette import SeriesPalette
 
 #: (legend label, unit), in the dock chart's order: voltage, current, power.
@@ -186,31 +186,23 @@ def draw_graph_overlay(
     samples: Sequence[PowerSample],
     config: GraphOverlayConfig,
     *,
-    stack: int = 0,
-    width: int | None = None,
-    margin: int | None = None,
     colours: SeriesPalette | None = None,
     reference: Sequence[tuple[float, float]] = (),
     look: str = DEFAULT_THEME,
 ) -> np.ndarray:
-    """Render the trend and composite it onto ``frame``.
+    """Render the trend in its own case and composite it onto ``frame``.
 
     Always draws when called (the caller checks ``enabled``). With no readings
-    it's an empty panel with "—" values, so an enabled overlay is never invisible.
-
-    ``stack`` pushes the panel that many pixels away from its corner's
-    horizontal edge, so it can sit above or below the meter readout in the same
-    corner instead of covering it. ``width`` and ``margin``, when stacked, are
-    the readout's, so the two panels share both edges instead of the graph
-    sticking out (#196).
+    it's an empty case with "—" values, so an enabled overlay is never invisible.
+    Sharing the meter's corner, the window draws the two as one instrument
+    instead (:func:`benchhud.overlay.instrument.draw_instrument_overlay`).
     """
+    from benchhud.overlay.instrument import instrument_bgra
+
     model = build_graph_model(samples, config.window_seconds, reference)
     scale = auto_scale(frame.shape[1]) * max(0.1, config.scale)
-    image = render_graph_image(model, scale, colours, width=width, look=look)
-    if image.isNull():
+    pixels = instrument_bgra(None, graph_part(model), scale, look, "strip", colours)
+    if pixels is None:
         return frame
-    if margin is None:
-        margin = max(4, round(16 * scale))
-    return blit_rgba(
-        frame, _qimage_to_bgra(image), config.corner, margin, opacity=config.opacity, stack=stack
-    )
+    margin = max(4, round(16 * scale))
+    return blit_rgba(frame, pixels, config.corner, margin, opacity=config.opacity)

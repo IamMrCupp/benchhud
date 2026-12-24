@@ -41,11 +41,12 @@ Sizes at 1×, with the readouts in a strip / in 2 × 2 (see below):
 
 | Page | Strip | Compact |
 |---|---|---|
-| `instrument` | 540 × 260 | 330 × 310 |
+| `instrument` | 540 × 280 | 340 × 330 |
 | `meter` | 540 × 140 | 330 × 190 |
 | `graph` | 400 × 200 | 400 × 200 |
 
-A source smaller than that isn't cut off: the page scales itself down to fit.
+The one-colour themes add a line for the graph's legend, which these allow
+for. A source smaller than that isn't cut off: the page scales itself down to fit.
 So a meter source sized 400 × 200 for the old look still shows everything, just
 smaller. Make the source bigger to get it back to 1×.
 

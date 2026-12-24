@@ -30,24 +30,11 @@ from benchhud.overlay.instrument_theme import (
     resolve,
     theme,
 )
-from benchhud.overlay.telemetry import CELL_TINT, MeterReadout
-from benchhud.palette import SeriesPalette, palette, shade, tint
+from benchhud.overlay.telemetry import MeterReadout
+from benchhud.palette import SeriesPalette, palette
 
 #: The only job fields a browser source ever sees.
 JOB_FIELDS = ("id", "device", "board_id", "status", "external_ref")
-
-
-def _colours(colours: SeriesPalette) -> dict[str, dict[str, str]]:
-    """Line, cell fill and cell border per quantity — the dock's exact mix."""
-    return {
-        name: {"line": c, "fill": tint(c, CELL_TINT), "border": shade(c, 0.15)}
-        for name, c in (
-            ("voltage", colours.voltage),
-            ("current", colours.current),
-            ("power", colours.power),
-            ("max_current", colours.max_current),
-        )
-    }
 
 
 def meter_payload(
@@ -57,18 +44,13 @@ def meter_payload(
     look: str = DEFAULT_THEME,
     layout: str = DEFAULT_LAYOUT,
 ) -> dict[str, Any]:
-    """The meter page: the dock's formatted strings, the quantity colours, the theme.
+    """The meter page: the dock's formatted strings and the theme.
 
     ``look`` and ``layout`` are ``[telemetry_overlay] theme`` and ``layout``
     (#611): the page dresses itself from ``theme`` on every message, so a change
     in Preferences shows without reloading the source in OBS.
     """
-    series = colours or palette()
-    return {
-        "readout": asdict(readout),
-        "colours": _colours(series),
-        "theme": page_theme(look, layout, series),
-    }
+    return {"readout": asdict(readout), "theme": page_theme(look, layout, colours or palette())}
 
 
 def graph_payload(

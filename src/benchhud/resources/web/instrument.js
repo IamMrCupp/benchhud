@@ -57,10 +57,16 @@ function setDigits(el, value) {
   el.querySelector(".ghost").textContent = shown === PLACEHOLDER ? "" : ghostOf(shown);
 }
 
+// "DMM" and the meter's mode, or just "DMM" when it reports none (no reading,
+// or an error). Matches dmm_label in benchhud.overlay.instrument.
+function dmmLabel(mode) {
+  return mode && mode !== "DMM" ? `DMM ${mode}` : "DMM";
+}
+
 // The meter half: the DMM line and the four PSU readouts.
 function renderMeter(root, data) {
   const r = data ? data.readout : null;
-  root.querySelector("[data-dmm-mode]").textContent = r ? r.dmm_mode : "DMM";
+  root.querySelector("[data-dmm-mode]").textContent = dmmLabel(r ? r.dmm_mode : "");
   setDigits(root.querySelector("[data-dmm-value]"), r ? r.dmm_value : PLACEHOLDER);
   root.querySelector("[data-dmm-unit]").textContent = r ? r.dmm_unit : "";
   for (const q of QUANTITIES) {

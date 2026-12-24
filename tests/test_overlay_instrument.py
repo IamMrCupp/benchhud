@@ -10,9 +10,13 @@ from benchhud.instruments.power_history import PowerSample
 from benchhud.overlay.graph import build_graph_model, graph_part
 from benchhud.overlay.instrument import (
     GraphPart,
+    MeterPart,
+    dmm_label,
     draw_instrument_overlay,
     ghost_of,
+    instrument_bgra,
     render_instrument,
+    trend_legend,
 )
 from benchhud.overlay.instrument_theme import THEMES
 from benchhud.overlay.telemetry import (
@@ -199,3 +203,82 @@ def test_the_meter_overlay_alone_wears_its_theme(qtbot):
     with_alpha = np.dstack([out, np.full(out.shape[:2], 255, np.uint8)])
     assert _has_colour(with_alpha, THEMES["red-led"].digits)
     assert not _has_colour(with_alpha, palette().voltage, tolerance=30)
+
+
+def test_the_dmm_label_drops_its_mode_when_there_is_none():
+    """No reading or an error leaves the mode as "DMM": never "DMM  DMM"."""
+    assert dmm_label("VOLT:DC") == "DMM  VOLT:DC"
+    assert dmm_label("DMM") == "DMM"
+    assert dmm_label("") == "DMM"
+
+
+@pytest.mark.parametrize(
+    ("mode", "value", "unit"),
+    [("VOLT:DC", "12.3456", "V"), ("RES", "1.23457e+06", "Ω"), ("CURR:AC", "-0.000123", "A")],
+)
+@pytest.mark.parametrize("show_psu", [True, False])
+def test_a_long_dmm_reading_never_prints_over_its_label_or_gets_cut(
+    qtbot, mode, value, unit, show_psu
+):
+    """The meter's real modes (VOLT:DC) and the dock's :g values (1.23457e+06)
+    in the compact layout, where the DMM row can set the case's width."""
+    from PySide6.QtGui import QFontMetrics
+
+    from benchhud.overlay.instrument import _DMM_LABEL_PX, _DMM_VALUE_PX, _digit_font, _label_font
+
+    readout = MeterReadout(dmm_mode=mode, dmm_value=value, dmm_unit=unit)
+    model = build_model(readout, TelemetryOverlayConfig(show_psu=show_psu))
+    part = meter_part(model)
+    pixels = _pixels(render_instrument(part, None, layout_name="compact"))
+    lit = THEMES["graphite"].dmm
+    r, g, b = (int(lit[i : i + 2], 16) for i in (1, 3, 5))
+    top = pixels[: round(_DMM_VALUE_PX * 1.6)]
+    near = np.abs(top[:, :, :3].astype(int) - np.array([b, g, r])).max(axis=2) <= 24
+    columns = np.flatnonzero(near.any(axis=0))
+    label_end = 12 + QFontMetrics(_label_font(_DMM_LABEL_PX, 1.4)).horizontalAdvance(
+        dmm_label(mode)
+    )
+    assert columns.min() > label_end  # the value starts after the label
+    value_w = QFontMetrics(_digit_font(_DMM_VALUE_PX)).horizontalAdvance(value)
+    assert columns.max() - columns.min() >= value_w * 0.8  # and none of it was cut
+
+
+def test_a_dmm_only_meter_leaves_the_values_on_the_trend():
+    """Without the PSU readouts nothing else shows V, A and W on stream."""
+    assert trend_legend(False, "graphite") == "values"
+    assert trend_legend(False, "phosphor") == "values"
+    assert trend_legend(True, "graphite") == "none"
+    assert trend_legend(True, "phosphor") == "labels"
+
+
+def test_a_dmm_only_shared_corner_puts_the_values_on_the_trend(qtbot, monkeypatch):
+    from benchhud.overlay import instrument
+
+    drawn = []
+    real = instrument.instrument_bgra
+
+    def recording(meter, graph, *args):
+        drawn.append(graph.legend)
+        return real(meter, graph, *args)
+
+    monkeypatch.setattr(instrument, "instrument_bgra", recording)
+    frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    graph = GraphOverlayConfig(enabled=True, corner="bottom-left")
+    for show_psu in (True, False):
+        meter = TelemetryOverlayConfig(enabled=True, corner="bottom-left", show_psu=show_psu)
+        draw_instrument_overlay(frame, _READOUT, _samples(), meter, graph)
+    beside_readouts, dmm_only = drawn
+    assert beside_readouts == ("", "", "")
+    assert [text.split()[0] for text in dmm_only] == ["V", "A", "W"]
+    assert all(len(text.split()) == 3 for text in dmm_only)  # letter, value, unit
+
+
+def test_the_rendered_array_is_cached_and_read_only(qtbot):
+    instrument_bgra.cache_clear()
+    part = _meter()
+    first = instrument_bgra(part, None)
+    second = instrument_bgra(part, None)
+    assert first is second
+    assert instrument_bgra.cache_info().hits == 1
+    assert not first.flags.writeable
+    assert instrument_bgra(MeterPart(dmm=None, cells=()), None) is None

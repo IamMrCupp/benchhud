@@ -81,6 +81,12 @@ _RIGHT_BOTTOM = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom
 _TOP_LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
 
 
+def dmm_label(mode: str) -> str:
+    """The DMM row's label: "DMM" and the meter's mode, or just "DMM" when the
+    meter reports none (no reading, or an error). Matches ``instrument.js``."""
+    return f"DMM  {mode}" if mode and mode != "DMM" else "DMM"
+
+
 def ghost_of(value: str) -> str:
     """The unlit segments behind ``value``: every digit (and a sign) an 8.
 
@@ -176,12 +182,33 @@ class _Layout:
         self.cell_h = self.caption_h + self.value_h + round(6 * factor)
         dmm_fm = QFontMetrics(self.dmm_value)
         self.dmm_h = dmm_fm.height() + round(8 * factor)
-        self.dmm_w = (
-            QFontMetrics(self.dmm_label).horizontalAdvance("DMM  ACV")
-            + dmm_fm.horizontalAdvance(_WIDEST_VALUE)
-            + QFontMetrics(self.dmm_unit).horizontalAdvance("mV")
-            + round(40 * factor)
+        self.dmm_gap = round(16 * factor)  # between the label and the value
+        mode, value, unit = meter.dmm if meter and meter.dmm else ("", "", "")
+        unit_fm = QFontMetrics(self.dmm_unit)
+        self.dmm_unit_w = max(unit_fm.horizontalAdvance(unit), unit_fm.horizontalAdvance("mV"))
+        self.dmm_label_w = QFontMetrics(self.dmm_label).horizontalAdvance(dmm_label(mode))
+        # Sized from what's actually shown (a mode like VOLT:DC, a value like
+        # 1.23457e+06), never less than room for a typical reading. Rounded up
+        # to a step, so the width (and the cached case) doesn't change with
+        # every digit.
+        measured = (
+            self.dmm_label_w
+            + self.dmm_gap
+            + max(dmm_fm.horizontalAdvance(value), dmm_fm.horizontalAdvance(_WIDEST_VALUE))
+            + round(10 * factor)
+            + self.dmm_unit_w
+            + round(24 * factor)
         )
+        floor = (
+            QFontMetrics(self.dmm_label).horizontalAdvance(dmm_label("ACV"))
+            + self.dmm_gap
+            + dmm_fm.horizontalAdvance(_WIDEST_VALUE)
+            + round(10 * factor)
+            + self.dmm_unit_w
+            + round(24 * factor)
+        )
+        step = max(8, round(24 * factor))
+        self.dmm_w = max(floor, -(-measured // step) * step)
         self.legend_h = QFontMetrics(self.legend).height()
 
 
@@ -210,10 +237,49 @@ def render_instrument(
     ``width`` fixes the outer width (a graph lining up with something else);
     otherwise the meter sets it, or the graph's own natural width alone.
     """
+    pixels = instrument_bgra(meter, graph, scale, look, layout_name, series, width)
+    if pixels is None:
+        return QImage()
+    h, w = pixels.shape[:2]
+    return QImage(pixels.data, w, h, pixels.strides[0], QImage.Format.Format_ARGB32).copy()
+
+
+@lru_cache(maxsize=8)
+def instrument_bgra(
+    meter: MeterPart | None,
+    graph: GraphPart | None,
+    scale: float = 1.0,
+    look: str = DEFAULT_THEME,
+    layout_name: str = DEFAULT_LAYOUT,
+    series: SeriesPalette | None = None,
+    width: int | None = None,
+) -> np.ndarray | None:
+    """:func:`render_instrument` as a read-only ``(h, w, 4)`` BGRA array, cached.
+
+    What the overlays composite. Readings arrive a few times a second and frames
+    far more often, so most frames find the same parts here and only composite.
+    The array is shared between callers: it's marked read-only so none can
+    change another's copy.
+    """
+    pixels = _render_bgra(meter, graph, scale, look, layout_name, series, width)
+    if pixels is not None:
+        pixels.setflags(write=False)
+    return pixels
+
+
+def _render_bgra(
+    meter: MeterPart | None,
+    graph: GraphPart | None,
+    scale: float,
+    look: str,
+    layout_name: str,
+    series: SeriesPalette | None,
+    width: int | None,
+) -> np.ndarray | None:
     if meter is not None and meter.dmm is None and not meter.cells:
         meter = None
     if meter is None and graph is None:
-        return QImage()
+        return None
     the_theme = theme(look)
     colours = resolve(the_theme, series or palette())
     factor = max(0.3, scale)
@@ -253,13 +319,18 @@ def render_instrument(
     )
 
     image = chassis.copy()
-    glow = QImage(case_w, case_h, QImage.Format.Format_ARGB32_Premultiplied)
-    glow.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
-    glower = QPainter(glow)
+    # The glow is painted on a layer of its own, only if the theme has one.
+    glow = None
+    glower = None
+    if the_theme.glow > 0:
+        glow = QImage(case_w, case_h, QImage.Format.Format_ARGB32_Premultiplied)
+        glow.fill(Qt.GlobalColor.transparent)
+        glower = QPainter(glow)
     for p in (painter, glower):
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        if p is not None:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     try:
         for kind, rect in rects:
             if kind == "dmm" and meter is not None and meter.dmm is not None:
@@ -270,10 +341,12 @@ def render_instrument(
                 _draw_graph(painter, glower, the_theme, colours, rect, lay, graph, show_legend)
     finally:
         painter.end()
-        glower.end()
-    if the_theme.glow > 0:
-        image = _add_glow(image, glow, the_theme.glow, factor)
-    return image
+        if glower is not None:
+            glower.end()
+    pixels = _straight_bgra(image)
+    if glow is not None:
+        pixels = _add_glow(pixels, glow, the_theme.glow, factor)
+    return pixels
 
 
 @lru_cache(maxsize=16)
@@ -353,7 +426,7 @@ def _glass(p: QPainter, t: InstrumentTheme, rect: QRectF, radius: int) -> None:
 
 def _lit(
     p: QPainter,
-    g: QPainter,
+    g: QPainter | None,
     t: InstrumentTheme,
     rect: QRectF,
     text: str,
@@ -369,14 +442,15 @@ def _lit(
         p.drawText(rect, align, ghost)
     p.setPen(QColor(colour))
     p.drawText(rect, align, text)
-    g.setFont(font)
-    g.setPen(QColor(colour))
-    g.drawText(rect, align, text)
+    if g is not None:
+        g.setFont(font)
+        g.setPen(QColor(colour))
+        g.drawText(rect, align, text)
 
 
 def _draw_dmm(
     p: QPainter,
-    g: QPainter,
+    g: QPainter | None,
     t: InstrumentTheme,
     rect: QRectF,
     lay: _Layout,
@@ -386,12 +460,10 @@ def _draw_dmm(
     inner = rect.adjusted(round(12 * lay.f), 0, -round(12 * lay.f), 0)
     p.setFont(lay.dmm_label)
     p.setPen(QColor(t.caption))
-    p.drawText(inner, _LEFT, f"DMM  {mode}")
-    unit_w = max(
-        QFontMetrics(lay.dmm_unit).horizontalAdvance(unit or " "),
-        round(16 * lay.f),
-    )
-    value_rect = inner.adjusted(0, 0, -(unit_w + round(10 * lay.f)), 0)
+    p.drawText(inner, _LEFT, dmm_label(mode))
+    # Right-aligned before the unit. The row is sized from the label and value
+    # actually shown (see _Layout), so a long reading clears the label.
+    value_rect = inner.adjusted(0, 0, -(lay.dmm_unit_w + round(10 * lay.f)), 0)
     _lit(p, g, t, value_rect, value or _PLACEHOLDER, lay.dmm_value, t.dmm, _RIGHT)
     p.setFont(lay.dmm_unit)
     p.setPen(QColor(t.dmm))
@@ -400,7 +472,7 @@ def _draw_dmm(
 
 def _draw_cells(
     p: QPainter,
-    g: QPainter,
+    g: QPainter | None,
     t: InstrumentTheme,
     rect: QRectF,
     lay: _Layout,
@@ -447,7 +519,7 @@ def _draw_cells(
 
 def _draw_graph(
     p: QPainter,
-    g: QPainter,
+    g: QPainter | None,
     t: InstrumentTheme,
     colours: Colours,
     rect: QRectF,
@@ -504,39 +576,58 @@ def _draw_graph(
         p.setPen(pen)
         shape = polygon(line)
         p.drawPolyline(shape)
-        glow_pen = QPen(_colour(colour, alpha), line_w * width * 1.6)
-        g.setPen(glow_pen)
-        g.drawPolyline(shape)
+        if g is not None:
+            g.setPen(QPen(_colour(colour, alpha), line_w * width * 1.6))
+            g.drawPolyline(shape)
 
 
-def _add_glow(image: QImage, glow: QImage, strength: float, factor: float) -> QImage:
-    """Blur the glow layer and screen it over the image.
+def _straight_bgra(image: QImage) -> np.ndarray:
+    """An image's pixels as a ``(h, w, 4)`` BGRA array, colours not premultiplied."""
+    image = image.convertToFormat(QImage.Format.Format_ARGB32)
+    h, w = image.height(), image.width()
+    rows = np.frombuffer(image.constBits(), dtype=np.uint8).reshape((h, image.bytesPerLine()))
+    return rows[:, : w * 4].reshape((h, w, 4)).copy()
 
-    Blurred at half size: a glow is soft by nature, and it's a quarter of the
-    work. The case's own alpha is kept, so the glow never spills past its edge.
+
+def _premultiplied_bgra(image: QImage) -> np.ndarray:
+    """A premultiplied image's own bytes, as they are: colour already times alpha."""
+    h, w = image.height(), image.width()
+    rows = np.frombuffer(image.constBits(), dtype=np.uint8).reshape((h, image.bytesPerLine()))
+    return rows[:, : w * 4].reshape((h, w, 4))
+
+
+def _add_glow(base: np.ndarray, glow: QImage, strength: float, factor: float) -> np.ndarray:
+    """Blur the glow layer and screen it over ``base`` (BGRA, straight colours).
+
+    The layer is blurred premultiplied, so a halo's colour fades with its alpha
+    exactly once. At half size: a glow is soft by nature, and it's a quarter of
+    the work. The case's own alpha is kept, so the glow never spills past it.
     """
-    from benchhud.overlay.telemetry import _qimage_to_bgra
-
-    base = _qimage_to_bgra(image)
-    halo = _qimage_to_bgra(glow)
+    halo = _premultiplied_bgra(glow)
     h, w = halo.shape[:2]
     small = cv2.resize(halo, (max(1, w // 2), max(1, h // 2)), interpolation=cv2.INTER_AREA)
     small = cv2.GaussianBlur(small, (0, 0), max(0.5, 1.75 * factor))
     halo = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
-    # The glow's colour weighted by its own alpha and the theme's strength, then
-    # a screen blend: brightens toward the glow's colour, never past white.
+    # Screen blend: brightens toward the glow's colour, never past white.
     # OpenCV's 8-bit maths saturates, so nothing needs widening.
-    alpha = cv2.merge([halo[:, :, 3]] * 3)
-    lift = cv2.multiply(halo[:, :, :3], alpha, scale=min(1.5, strength) / 255.0)
+    lift = cv2.convertScaleAbs(halo[:, :, :3], alpha=min(1.5, strength))
     inverse = cv2.multiply(cv2.bitwise_not(base[:, :, :3]), cv2.bitwise_not(lift), scale=1 / 255.0)
     out = np.empty_like(base)
     out[:, :, :3] = cv2.bitwise_not(inverse)
     out[:, :, 3] = base[:, :, 3]
-    out = np.ascontiguousarray(out)
-    result = QImage(
-        out.data, out.shape[1], out.shape[0], out.strides[0], QImage.Format.Format_ARGB32
-    )
-    return result.copy()
+    return out
+
+
+def trend_legend(readouts_shown: bool, look: str) -> str:
+    """The trend's legend inside the one case: see ``graph_part``.
+
+    Beside the PSU readouts the values are already on show, so the legend only
+    names the lines, and only where they share a colour. With no readouts (a
+    DMM-only meter) the trend carries the values itself.
+    """
+    if not readouts_shown:
+        return "values"
+    return "labels" if theme(look).mono else "none"
 
 
 def draw_instrument_overlay(
@@ -559,7 +650,6 @@ def draw_instrument_overlay(
     """
     from benchhud.overlay.graph import build_graph_model, graph_part
     from benchhud.overlay.telemetry import (
-        _qimage_to_bgra,
         auto_scale,
         blit_rgba,
         build_model,
@@ -571,18 +661,16 @@ def draw_instrument_overlay(
     scale = base * max(0.1, meter_config.scale)
     graph_scale = max(0.1, graph_config.scale) / max(0.1, meter_config.scale)
     trend = build_graph_model(samples, graph_config.window_seconds, reference)
-    legend = "labels" if theme(meter_config.theme).mono else "none"
-    image = render_instrument(
+    legend = trend_legend(bool(model.cells), meter_config.theme)
+    pixels = instrument_bgra(
         meter_part(model) if not model.is_empty else None,
         graph_part(trend, graph_scale, legend=legend),
-        scale=scale,
-        look=meter_config.theme,
-        layout_name=meter_config.layout,
-        series=colours,
+        scale,
+        meter_config.theme,
+        meter_config.layout,
+        colours,
     )
-    if image.isNull():
+    if pixels is None:
         return frame
     margin = max(4, round(16 * scale))
-    return blit_rgba(
-        frame, _qimage_to_bgra(image), meter_config.corner, margin, opacity=meter_config.opacity
-    )
+    return blit_rgba(frame, pixels, meter_config.corner, margin, opacity=meter_config.opacity)

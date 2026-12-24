@@ -343,6 +343,9 @@ class PreferencesDialog(QDialog):
         self.overlay_layout = QComboBox()
         for label, data in _OVERLAY_LAYOUTS:
             self.overlay_layout.addItem(label, data)
+        self.overlay_layout.setToolTip(
+            "The four PSU readouts in one row, or in a 2 x 2 grid for a narrower case"
+        )
         layout_idx = self.overlay_layout.findData(overlay.layout)
         self.overlay_layout.setCurrentIndex(layout_idx if layout_idx >= 0 else 0)
         fit_combo_popup(self.overlay_layout)
@@ -362,7 +365,15 @@ class PreferencesDialog(QDialog):
         self.graph_window.setSuffix(" s")
         self.graph_window.setToolTip("How much history the on-stream graph shows")
         self.graph_scale = _ratio_spin(0.3, 4.0, graph.scale)
+        self.graph_scale.setToolTip(
+            "Size multiplier on top of the automatic frame scaling. In the meter "
+            "overlay's corner, this sets the graph's height inside the one case"
+        )
         self.graph_opacity = _ratio_spin(0.1, 1.0, graph.opacity)
+        self.graph_opacity.setToolTip(
+            "Below 1.0 lets the board show through. In the meter overlay's corner the "
+            "two are one case, drawn at the overlay's opacity instead"
+        )
 
         sources = self._config.browser_sources
         self.browser_sources_enabled = QCheckBox("Serve panels to OBS as Browser sources")

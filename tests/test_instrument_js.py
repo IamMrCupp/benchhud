@@ -137,3 +137,8 @@ def test_a_case_that_fits_is_left_at_its_own_size(run) -> None:
 def test_the_height_limits_the_scale_too(run) -> None:
     fit = run(fit={"source": [600, 116], "natural": [300, 200]})["fit"]
     assert fit["scale"] == pytest.approx(0.5)
+
+
+def test_the_dmm_label_drops_its_mode_when_there_is_none(run) -> None:
+    """Same rule as dmm_label in the burnt-in overlay: never "DMM DMM"."""
+    assert run(dmmLabels=["VOLT:DC", "DMM", ""])["dmmLabels"] == ["DMM VOLT:DC", "DMM", "DMM"]

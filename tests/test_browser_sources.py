@@ -105,8 +105,9 @@ def test_meter_payload_carries_the_docks_strings_and_colours() -> None:
     payload = meter_payload(readout)
     assert payload["readout"]["voltage"] == "5.00"
     assert payload["readout"]["dmm_mode"] == "VDC"
-    assert payload["colours"]["voltage"]["line"] == palette().voltage
-    assert payload["colours"]["max_current"]["line"] == palette().current
+    variables = payload["theme"]["variables"]
+    assert variables["--digit-voltage"] == palette().voltage
+    assert variables["--digit-max-current"] == palette().current
     json.dumps(payload)  # must be JSON-ready as is
 
 

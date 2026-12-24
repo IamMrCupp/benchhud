@@ -102,8 +102,8 @@ current_threshold_a = 1.0
 [telemetry_overlay]
 # Burn the live power/DMM readings into the composited (streamed) frame — the
 # on-stream copy of the meter dock, as one 7-segment instrument with the power
-# graph. Off by
-# default (the app shows the meter locally regardless); flip on when streaming.
+# graph. Off by default (the app shows the meter locally regardless); flip on
+# when streaming.
 enabled = false
 corner = "bottom-left" # bottom-left | bottom-right | top-left | top-right
 show_psu = true        # VOLTAGE / CURRENT / POWER / MAX CURRENT
