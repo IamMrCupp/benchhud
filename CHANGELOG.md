@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.41.0](https://github.com/IamMrCupp/benchhud/compare/v0.40.0...v0.41.0) (2026-12-24)
+
+
+### Features
+
+* **overlay:** DMM, PSU and graph as one themed instrument ([f343616](https://github.com/IamMrCupp/benchhud/commit/f343616ea99800a83769f25196d612f7d26154f1))
+
+
+### Bug Fixes
+
+* **overlay:** size the DMM row from its reading, keep V/A/W on a DMM-only instrument, cache renders ([f057663](https://github.com/IamMrCupp/benchhud/commit/f05766334e802d6e27041cbb350828c2cce12c76))
+
+
+### Documentation
+
+* **overlay:** a long DMM reading widens the compact instrument ([6270c5e](https://github.com/IamMrCupp/benchhud/commit/6270c5ec1c8f04855af52e854cb0a6a86876c935))
+
 ## [0.40.0](https://github.com/IamMrCupp/benchhud/compare/v0.39.0...v0.40.0) (2026-12-23)
 
 
