@@ -27,14 +27,59 @@ panel URLs.
 
 | URL | What it shows |
 |---|---|
-| `http://127.0.0.1:8780/panel/meter` | The meter: DMM line plus the V / A / W / max-current cells, in the dock's LCD style and colours. |
-| `http://127.0.0.1:8780/panel/graph` | The live V / A / W trend. Each line gets its own vertical range, as the on-stream graph does. History length follows *Graph history* in Preferences. |
+| `http://127.0.0.1:8780/panel/instrument` | The meter and the trend as one instrument: DMM line, the V / A / W / max-current readouts and the graph in one case. The one to use if they sit together. |
+| `http://127.0.0.1:8780/panel/meter` | The meter on its own: DMM line plus the V / A / W / max-current readouts. |
+| `http://127.0.0.1:8780/panel/graph` | The live V / A / W trend on its own, with the live values in its legend. Each line gets its own vertical range, as the on-stream graph does. History length follows *Graph history* in Preferences. |
 | `http://127.0.0.1:8780/panel/job` | The selected job: device, board number, ticket ref, status. Empty when no job is selected. The card is a fixed 360 × 96, centred across the page; size the source 400 × 200. |
 | `http://127.0.0.1:8780/panel/nowplaying` | What's playing on the bench: artwork, title, artist. Slides in on each new track, hides while paused. Linux. See below. |
 
-In OBS: **+** → **Browser** → paste a URL. Width 400 × height 200 fits the meter
-and the graph at 1×. Every page has a transparent background, so there's no
-chroma key to set up — it layers straight over the scope.
+In OBS: **+** → **Browser** → paste a URL. Every page has a transparent
+background, so there's no chroma key to set up — it layers straight over the
+scope.
+
+Sizes at 1×, with the readouts in a strip / in 2 × 2 (see below):
+
+| Page | Strip | Compact |
+|---|---|---|
+| `instrument` | 540 × 260 | 330 × 310 |
+| `meter` | 540 × 140 | 330 × 190 |
+| `graph` | 400 × 200 | 400 × 200 |
+
+A source smaller than that isn't cut off: the page scales itself down to fit.
+So a meter source sized 400 × 200 for the old look still shows everything, just
+smaller. Make the source bigger to get it back to 1×.
+
+## How it looks
+
+The meter and the graph are drawn as an instrument: a metal case, recessed
+glass, seven-segment digits with a glow and faint unlit segments behind them.
+Preferences → Output → **Overlay theme** picks the look, and **Overlay layout**
+puts the four PSU readouts in one row (strip) or 2 × 2 (compact). The same
+choice dresses the burnt-in overlay. Or in the config:
+
+```toml
+[telemetry_overlay]
+theme = "graphite"
+layout = "strip"
+```
+
+| Theme | Look |
+|---|---|
+| `graphite` | Graphite case. Digits in the series colours, so each number matches its line. The default. |
+| `burnwright` | Burnwright's graphite, cyan digits, an amber DMM value. |
+| `aluminium` | Brushed silver case around graphite glass, series colours. |
+| `amber-vfd` | Warm amber, like an old vacuum-fluorescent bench meter. |
+| `teal-vfd` | The blue-green fluorescent display. |
+| `phosphor` | Green phosphor. |
+| `red-led` | Red LED, like an old bench supply. |
+| `classic` | The original pale cyan LCD, in the case. No glow. |
+
+The one-colour themes draw every graph line in the same colour, so each line
+has its own style: voltage thin and dimmer, current bright and thicker, power
+dashed. The legend names them.
+
+A change shows on stream within a reading or two. The page doesn't need
+reloading in OBS.
 
 The terminal can go on stream the same way, from the same server, with its own
 link and a pause button. See [TERMINAL.md](TERMINAL.md).

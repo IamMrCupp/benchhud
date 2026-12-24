@@ -1,0 +1,163 @@
+// The instrument's look and drawing, shared by the meter, graph and instrument
+// pages (#611). benchhud sends the theme with every message as CSS custom
+// properties it built itself, so a theme change in Preferences shows on stream
+// without reloading the source.
+
+"use strict";
+
+const QUANTITIES = ["voltage", "current", "power", "max_current"];
+const PLACEHOLDER = "—";
+const WAITING = "waiting for readings";
+
+// Dress the page from the theme benchhud sent. Only the keys benchhud names
+// are set, and only as custom properties.
+function applyTheme(theme) {
+  if (!theme) return;
+  const root = document.documentElement;
+  for (const [name, value] of Object.entries(theme.variables)) {
+    if (name.startsWith("--")) root.style.setProperty(name, value);
+  }
+  document.body.classList.toggle("mono", Boolean(theme.mono));
+  document.body.classList.toggle("layout-compact", theme.layout === "compact");
+  document.body.classList.toggle("layout-strip", theme.layout !== "compact");
+}
+
+// Shrink the case to fit the source it's in, rather than let OBS cut it off.
+// A meter source sized 400 x 200 for the old look is narrower than the strip
+// (#611). Never scaled up: a source sized larger keeps the case at 1x, and OBS
+// scales a source itself.
+const SOURCE_MARGIN = 16;
+
+function fitToSource(el) {
+  el.style.transform = "";
+  const box = el.getBoundingClientRect();
+  if (!box.width || !box.height) return 1;
+  const scale = Math.min(
+    1,
+    (window.innerWidth - SOURCE_MARGIN) / box.width,
+    (window.innerHeight - SOURCE_MARGIN) / box.height,
+  );
+  if (scale < 1) {
+    el.style.transformOrigin = "top left";
+    el.style.transform = `scale(${scale.toFixed(3)})`;
+  }
+  return scale;
+}
+
+// The unlit segments behind a value: every digit an 8, the rest kept, so the
+// ghost lines up with the lit digits in the 7-segment face.
+function ghostOf(value) {
+  return value.replace(/[0-9]/g, "8").replace(/[-—]/g, "8");
+}
+
+// Fill a `.digits` element (a `.ghost` and a `.lit` span) with a value.
+function setDigits(el, value) {
+  const shown = value || PLACEHOLDER;
+  el.querySelector(".lit").textContent = shown;
+  el.querySelector(".ghost").textContent = shown === PLACEHOLDER ? "" : ghostOf(shown);
+}
+
+// The meter half: the DMM line and the four PSU readouts.
+function renderMeter(root, data) {
+  const r = data ? data.readout : null;
+  root.querySelector("[data-dmm-mode]").textContent = r ? r.dmm_mode : "DMM";
+  setDigits(root.querySelector("[data-dmm-value]"), r ? r.dmm_value : PLACEHOLDER);
+  root.querySelector("[data-dmm-unit]").textContent = r ? r.dmm_unit : "";
+  for (const q of QUANTITIES) {
+    setDigits(root.querySelector(`[data-q="${q}"]`), r ? r[q] : PLACEHOLDER);
+  }
+}
+
+function formatValue(value, unit) {
+  if (value === null || value === undefined) return PLACEHOLDER;
+  return `${value.toFixed(unit === "A" ? 3 : 2)} ${unit}`;
+}
+
+// The legend: each series' letter in its colour, with its live value unless
+// the page shows the readouts right above it (`labelsOnly`).
+function renderLegend(legend, data, labelsOnly) {
+  const series = data ? data.series : [];
+  legend.replaceChildren(...series.map((s, i) => {
+    const span = document.createElement("span");
+    span.style.color = s.colour;
+    span.style.opacity = s.style ? s.style.alpha : 1;
+    if (s.style && s.style.dash.length) span.classList.add("dashed");
+    span.textContent = labelsOnly
+      ? s.label
+      : `${s.label} ${formatValue(data.latest ? data.latest[i] : null, s.unit)}`;
+    return span;
+  }));
+}
+
+function cssVar(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+// The trend: grid, the known-good curve (#263), then V, A, W. Each line is
+// already normalised (x, y in 0..1, its own vertical range).
+function drawGraph(canvas, data) {
+  const ratio = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = Math.round(w * ratio);
+  canvas.height = Math.round(h * ratio);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.strokeStyle = (data && data.theme && data.theme.grid) || cssVar("--grid", "rgba(255,255,255,0.1)");
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    const y = Math.round((h * i) / 4) + 0.5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+  for (let i = 1; i < 6; i++) {
+    const x = Math.round((w * i) / 6) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+  }
+
+  const series = data ? data.series : [];
+  const drawable = series.filter((s) => s.points.length >= 2);
+  if (!drawable.length) {
+    ctx.fillStyle = cssVar("--caption", "#8b93a1");
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(WAITING, w / 2, h / 2);
+    return;
+  }
+  const at = ([x, y]) => [x * w, (1 - y) * (h - 6) + 3];
+  const path = (points) => {
+    ctx.beginPath();
+    points.forEach((p, i) => {
+      const [px, py] = at(p);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  };
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const reference = (data && data.reference) || [];
+  if (reference.length >= 2) {
+    ctx.strokeStyle = cssVar("--caption", "#8a93a3");
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    path(reference);
+    ctx.setLineDash([]);
+  }
+  const glow = data && data.theme ? data.theme.glow : 0;
+  for (const s of drawable) {
+    const style = s.style || { width: 1, dash: [], alpha: 1 };
+    const width = 1.8 * style.width;
+    ctx.strokeStyle = s.colour;
+    ctx.globalAlpha = style.alpha;
+    ctx.lineWidth = width;
+    ctx.setLineDash(style.dash.map((d) => d * width));
+    ctx.shadowColor = s.colour;
+    ctx.shadowBlur = 6 * glow;
+    path(s.points);
+  }
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0;
+  ctx.setLineDash([]);
+}

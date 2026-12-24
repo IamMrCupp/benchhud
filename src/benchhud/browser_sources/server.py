@@ -70,6 +70,7 @@ log = logging.getLogger(__name__)
 PANELS: dict[str, str] = {
     "meter": "Meter",
     "graph": "Power graph",
+    "instrument": "Meter and graph, as one instrument",
     "job": "Job card",
     "nowplaying": "Now playing",
 }
@@ -83,6 +84,7 @@ HEARTBEAT_SECONDS = 15.0
 _STATIC = {
     "panel.css": ("web/panel.css", "text/css; charset=utf-8"),
     "panel.js": ("web/panel.js", "text/javascript; charset=utf-8"),
+    "instrument.js": ("web/instrument.js", "text/javascript; charset=utf-8"),
     "dseg7.ttf": ("fonts/DSEG7Classic-Bold.ttf", "font/ttf"),
     "xterm.js": ("web/vendor/xterm.js", "text/javascript; charset=utf-8"),
     "xterm.css": ("web/vendor/xterm.css", "text/css; charset=utf-8"),

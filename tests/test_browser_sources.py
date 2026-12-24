@@ -19,6 +19,7 @@ from benchhud.browser_sources import server as server_module
 from benchhud.browser_sources.payloads import (
     JOB_FIELDS,
     graph_payload,
+    instrument_payload,
     job_payload,
     meter_payload,
 )
@@ -26,6 +27,7 @@ from benchhud.config import Config
 from benchhud.instruments.power_history import PowerSample
 from benchhud.instruments.telemetry import TelemetrySnapshot
 from benchhud.jobs.store import JobStore
+from benchhud.overlay.instrument_theme import MONO_LINE_STYLES, THEMES
 from benchhud.overlay.telemetry import MeterReadout
 from benchhud.palette import palette
 from benchhud.shell.main_window import MainWindow
@@ -124,6 +126,54 @@ def test_graph_payload_normalises_each_series() -> None:
     assert current[-1][1] == pytest.approx(1.0)  # its own range: the peak is the top
     assert payload["latest"] == pytest.approx([5.0, 0.4, 2.0])
     json.dumps(payload)
+
+
+def test_meter_payload_carries_the_theme_and_layout() -> None:
+    payload = meter_payload(MeterReadout(), look="amber-vfd", layout="compact")
+    assert payload["theme"]["name"] == "amber-vfd"
+    assert payload["theme"]["layout"] == "compact"
+    assert payload["theme"]["variables"]["--digit-voltage"] == THEMES["amber-vfd"].digits
+    assert meter_payload(MeterReadout())["theme"]["name"] == "graphite"
+    json.dumps(payload)
+
+
+def test_graph_payload_in_graphite_keeps_series_colours_and_plain_lines() -> None:
+    payload = graph_payload([], 60.0)
+    assert [s["colour"] for s in payload["series"]] == [
+        palette().voltage,
+        palette().current,
+        palette().power,
+    ]
+    assert all(s["style"] == {"width": 1.0, "dash": [], "alpha": 1.0} for s in payload["series"])
+
+
+def test_graph_payload_in_a_one_colour_theme_tells_lines_apart_by_style() -> None:
+    payload = graph_payload([], 60.0, look="phosphor")
+    assert {s["colour"] for s in payload["series"]} == {THEMES["phosphor"].digits}
+    styles = [
+        (s["style"]["width"], tuple(s["style"]["dash"]), s["style"]["alpha"])
+        for s in payload["series"]
+    ]
+    assert styles == list(MONO_LINE_STYLES)
+    assert payload["theme"]["mono"] is True
+    json.dumps(payload)
+
+
+def test_instrument_payload_is_the_meter_and_graph_in_one_message() -> None:
+    meter = meter_payload(MeterReadout(voltage="5.00"), look="red-led")
+    graph = graph_payload([], 60.0, look="red-led")
+    payload = instrument_payload(meter, graph)
+    assert payload["meter"] is meter
+    assert payload["graph"] is graph
+    assert payload["theme"] == meter["theme"]
+
+
+def test_the_instrument_page_loads_the_shared_drawing_script() -> None:
+    assert "instrument" in PANELS
+    for name in ("meter", "graph", "instrument"):
+        page = server_module._resource(f"web/{name}.html").decode()
+        assert '<script src="/static/instrument.js"></script>' in page
+    assert "web/instrument.js" in server_module._page_files()
 
 
 # --- server ----------------------------------------------------------------
@@ -520,6 +570,24 @@ def test_telemetry_reaches_the_meter_and_graph_topics(qtbot, store) -> None:
         _, graph = window._browser_hub.latest("graph")
         assert graph["latest"] == pytest.approx([5.0, 0.5, 2.5])
         assert len(graph["series"][1]["points"]) == 2
+        _, instrument = window._browser_hub.latest("instrument")
+        assert instrument["meter"] == meter
+        assert instrument["graph"] == graph
+    finally:
+        window.stop_browser_sources()
+
+
+def test_the_pages_follow_the_configured_theme(qtbot, store) -> None:
+    window = _window(qtbot, store)
+    window._config.telemetry_overlay.theme = "teal-vfd"
+    window._config.telemetry_overlay.layout = "compact"
+    window.start_browser_sources()
+    try:
+        window.on_telemetry(TelemetrySnapshot(voltage=5.0, current=0.25), t=1.0)
+        for topic in ("meter", "graph", "instrument"):
+            _, payload = window._browser_hub.latest(topic)
+            assert payload["theme"]["name"] == "teal-vfd", topic
+            assert payload["theme"]["layout"] == "compact", topic
     finally:
         window.stop_browser_sources()
 

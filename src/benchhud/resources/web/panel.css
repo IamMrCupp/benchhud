@@ -35,85 +35,223 @@ body.offline .live {
   opacity: 0.45;
 }
 
-/* --- meter --- */
+/* --- the instrument: meter, graph, or both in one case (#611) --- */
 
-.meter {
+/* The theme's colours. benchhud sends them with every message (see
+   instrument.js, benchhud.overlay.instrument_theme); these defaults are
+   graphite's, so the page looks right before the first one arrives. */
+:root {
+  --case-0: #4d4f57;
+  --case-1: #36383f;
+  --case-2: #26272c;
+  --case-3: #17181b;
+  --case-edge: #0a0a0c;
+  --brushing: rgba(255, 255, 255, 0.035);
+  --glass-0: #050608;
+  --glass-1: #0b0d11;
+  --glass-2: #101318;
+  --caption: #8b93a1;
+  --dmm: #8fe3f2;
+  --grid: rgba(143, 227, 242, 0.07);
+  --ghost-alpha: 0.05;
+  --glow: 0.9;
+  --digit-voltage: #f2c200;
+  --digit-current: #00b8d9;
+  --digit-power: #d63fbf;
+  --digit-max-current: #00b8d9;
+}
+
+/* Brushed metal, lit from above: a top-to-bottom shade, fine horizontal
+   streaks over it, a lit lip along the top edge. */
+/* Always its natural size, however narrow the source: fitToSource scales it
+   down to fit instead of letting the browser squeeze the readouts. */
+.case {
   display: inline-grid;
+  width: max-content;
   gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--case-edge);
+  border-radius: 9px;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 1px, var(--brushing) 1px 2px),
+    linear-gradient(180deg, var(--case-0) 0%, var(--case-1) 7%, var(--case-2) 50%, var(--case-3) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 3px 12px rgba(0, 0, 0, 0.45);
+}
+
+/* Recessed glass: darker at the top where the case's lip shades it, a faint
+   sheen on the top part, a lit edge along the bottom. */
+.glass {
+  position: relative;
+  border: 1px solid #000;
+  border-radius: 5px;
+  background: linear-gradient(180deg, var(--glass-0) 0%, var(--glass-1) 15%, var(--glass-2) 100%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.13);
+  overflow: hidden;
+}
+
+.glass::after {
+  content: "";
+  position: absolute;
+  inset: 1px 1px 55% 1px;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+/* A 7-segment value: the unlit 8s and the lit digits in the same grid cell,
+   so they sit exactly on top of each other. */
+.digits {
+  display: inline-grid;
+  justify-items: end;
+  font-family: var(--lcd);
+  font-weight: bold;
+}
+
+.digits > span {
+  grid-area: 1 / 1;
+}
+
+.digits .ghost {
+  opacity: var(--ghost-alpha);
+}
+
+.digits .lit {
+  text-shadow: 0 0 calc(6px * var(--glow)) currentColor;
 }
 
 .dmm {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  background: var(--header-bg);
-  border: 1px solid var(--cell-border);
-  border-radius: 5px;
+  gap: 12px;
+  padding: 4px 12px;
+  color: var(--dmm);
 }
 
-.dmm .mode,
+.dmm .mode {
+  flex: 1;
+  color: var(--caption);
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 0.14em;
+}
+
+.dmm .digits {
+  font-size: 34px;
+}
+
 .dmm .unit {
-  color: var(--label-fg);
-  font-size: 15px;
+  min-width: 1.2em;
+  font-size: 14px;
   font-weight: bold;
 }
 
-.dmm .value {
-  flex: 1;
-  text-align: center;
-  color: var(--value-fg);
-  font: bold 30px var(--lcd);
-}
-
+/* The four PSU readouts in one window, with hairlines between them. */
 .cells {
   display: grid;
-  grid-template-columns: repeat(2, minmax(10.5em, auto));
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(7.6em, auto));
+}
+
+.layout-compact .cells {
+  grid-template-columns: repeat(2, minmax(9em, auto));
 }
 
 .cell {
-  padding: 6px 10px;
-  background: var(--cell-bg);
-  border: 2px solid var(--cell-border);
-  border-radius: 5px;
+  padding: 4px 8px 5px;
+}
+
+.cell + .cell {
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.09);
+}
+
+.layout-compact .cell:nth-child(3) {
+  box-shadow: none;
+}
+
+.layout-compact .cell:nth-child(n + 3) {
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .cell .caption {
-  color: var(--caption-fg);
-  font-size: 12px;
+  font-size: 9px;
+  font-weight: bold;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.cell .reading {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.cell .digits {
+  font-size: 22px;
+}
+
+.cell .unit {
+  font-size: 10px;
   font-weight: bold;
 }
 
-.cell .value {
-  color: var(--value-fg);
-  font: bold 24px var(--lcd);
-  text-align: right;
+/* Each quantity in its colour; a one-colour theme sends the same one for all. */
+.cell.voltage { color: var(--digit-voltage); }
+.cell.current { color: var(--digit-current); }
+.cell.power { color: var(--digit-power); }
+.cell.max_current { color: var(--digit-max-current); }
+
+.cell .caption {
+  opacity: 0.8;
 }
 
-/* --- graph --- */
+.mono .cell .caption {
+  color: var(--caption);
+  opacity: 1;
+}
 
-.graph {
-  display: inline-block;
-  padding: 8px;
-  background: var(--panel-bg);
-  border: 1px solid var(--cell-border);
-  border-radius: 5px;
+.trend {
+  padding: 6px 8px 8px;
 }
 
 .legend {
   display: flex;
-  gap: 16px;
-  color: var(--panel-fg);
-  font-size: 13px;
+  gap: 14px;
+  margin-bottom: 4px;
+  font-size: 11px;
   font-weight: bold;
-  margin-bottom: 6px;
+  letter-spacing: 0.06em;
 }
 
-.graph canvas {
+.legend .dashed {
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+}
+
+/* In the instrument the readouts above carry the values; the legend only
+   names the lines, and only needs to when they share one colour. */
+.instrument .legend.labels-only {
+  display: none;
+}
+
+.mono .instrument .legend.labels-only {
+  display: flex;
+}
+
+.trend canvas {
   display: block;
   width: 320px;
   height: 110px;
+}
+
+/* As wide as the readouts above it, and no wider: a canvas's own pixel size
+   would otherwise feed back into the case's width each time it's drawn. */
+.instrument .trend canvas {
+  width: 0;
+  min-width: 100%;
+  height: 96px;
 }
 
 /* --- job card --- */

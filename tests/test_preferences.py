@@ -214,6 +214,35 @@ def test_graph_overlay_settings_round_trip(qtbot) -> None:
     assert config.graph_overlay.opacity == 0.7
 
 
+def test_overlay_theme_and_layout_round_trip(qtbot) -> None:
+    config = Config()
+    config.telemetry_overlay.theme = "phosphor"
+    config.telemetry_overlay.layout = "compact"
+    dialog = PreferencesDialog(config, _scanner())
+    qtbot.addWidget(dialog)
+    assert dialog.overlay_theme.currentData() == "phosphor"
+    assert dialog.overlay_layout.currentData() == "compact"
+    assert dialog.overlay_theme.count() == 8
+    dialog.overlay_theme.setCurrentIndex(dialog.overlay_theme.findData("burnwright"))
+    dialog.overlay_layout.setCurrentIndex(dialog.overlay_layout.findData("strip"))
+    dialog.apply_to_config()
+    assert config.telemetry_overlay.theme == "burnwright"
+    assert config.telemetry_overlay.layout == "strip"
+
+
+def test_an_unknown_overlay_theme_shows_and_saves_the_default(qtbot) -> None:
+    config = Config()
+    config.telemetry_overlay.theme = "gone-in-a-later-release"
+    config.telemetry_overlay.layout = "sideways"
+    dialog = PreferencesDialog(config, _scanner())
+    qtbot.addWidget(dialog)
+    assert dialog.overlay_theme.currentData() == "graphite"
+    assert dialog.overlay_layout.currentData() == "strip"
+    dialog.apply_to_config()
+    assert config.telemetry_overlay.theme == "graphite"
+    assert config.telemetry_overlay.layout == "strip"
+
+
 def test_find_fills_in_the_address_and_asks_for_the_token(qtbot) -> None:
     from benchhud.local_services import INTAKE, PARTS, LocalService
 

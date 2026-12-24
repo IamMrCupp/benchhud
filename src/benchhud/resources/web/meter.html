@@ -5,39 +5,31 @@
 <title>benchhud · meter</title>
 <link rel="stylesheet" href="/static/panel.css">
 <script src="/static/panel.js"></script>
+<script src="/static/instrument.js"></script>
 </head>
-<body>
-<div class="meter live">
-  <div class="dmm">
-    <span class="mode" id="dmm-mode">DMM</span>
-    <span class="value" id="dmm-value">—</span>
-    <span class="unit" id="dmm-unit"></span>
+<body class="layout-strip">
+<div class="case meter live">
+  <div class="glass dmm">
+    <span class="mode">DMM <span data-dmm-mode>DMM</span></span>
+    <span class="digits" data-dmm-value><span class="ghost"></span><span class="lit">—</span></span>
+    <span class="unit" data-dmm-unit></span>
   </div>
-  <div class="cells">
-    <div class="cell" id="cell-voltage"><div class="caption">VOLTAGE (V)</div><div class="value" id="voltage">—</div></div>
-    <div class="cell" id="cell-current"><div class="caption">CURRENT (A)</div><div class="value" id="current">—</div></div>
-    <div class="cell" id="cell-power"><div class="caption">POWER (W)</div><div class="value" id="power">—</div></div>
-    <div class="cell" id="cell-max_current"><div class="caption">MAX CURRENT (A)</div><div class="value" id="max_current">—</div></div>
+  <div class="glass cells">
+    <div class="cell voltage"><div class="caption">VOLTAGE</div><div class="reading"><span class="digits" data-q="voltage"><span class="ghost"></span><span class="lit">—</span></span><span class="unit">V</span></div></div>
+    <div class="cell current"><div class="caption">CURRENT</div><div class="reading"><span class="digits" data-q="current"><span class="ghost"></span><span class="lit">—</span></span><span class="unit">A</span></div></div>
+    <div class="cell power"><div class="caption">POWER</div><div class="reading"><span class="digits" data-q="power"><span class="ghost"></span><span class="lit">—</span></span><span class="unit">W</span></div></div>
+    <div class="cell max_current"><div class="caption">MAX CURRENT</div><div class="reading"><span class="digits" data-q="max_current"><span class="ghost"></span><span class="lit">—</span></span><span class="unit">A</span></div></div>
   </div>
 </div>
 <script>
 "use strict";
-const QUANTITIES = ["voltage", "current", "power", "max_current"];
-const text = (id, value) => { document.getElementById(id).textContent = value; };
-
+const CASE = document.querySelector(".case");
+// One instrument case (#611): the DMM line over the four PSU readouts.
+const meter = document.querySelector(".meter");
 subscribe("meter", (data) => {
-  const r = data ? data.readout : null;
-  text("dmm-mode", r ? r.dmm_mode : "DMM");
-  text("dmm-value", r ? r.dmm_value : "—");
-  text("dmm-unit", r ? r.dmm_unit : "");
-  for (const q of QUANTITIES) {
-    text(q, r ? r[q] : "—");
-    if (data) {
-      const cell = document.getElementById(`cell-${q}`);
-      cell.style.background = data.colours[q].fill;
-      cell.style.borderColor = data.colours[q].border;
-    }
-  }
+  if (data) applyTheme(data.theme);
+  renderMeter(meter, data);
+  fitToSource(CASE);
 });
 </script>
 </body>

@@ -37,12 +37,8 @@ _READOUT = MeterReadout(
 def test_build_model_shows_dmm_and_all_psu_cells() -> None:
     model = build_model(_READOUT, TelemetryOverlayConfig(show_psu=True, show_dmm=True))
     assert model.dmm == ("VDC", "3.300", "V")
-    assert [c.caption for c in model.cells] == [
-        "VOLTAGE (V)",
-        "CURRENT (A)",
-        "POWER (W)",
-        "MAX CURRENT (A)",
-    ]
+    assert [c.caption for c in model.cells] == ["VOLTAGE", "CURRENT", "POWER", "MAX CURRENT"]
+    assert [c.unit for c in model.cells] == ["V", "A", "W", "A"]
     assert [c.value for c in model.cells] == ["12.30", "0.45", "5.5", "0.60"]
     assert not model.is_empty
 

@@ -25,21 +25,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QImage
 
 from benchhud.config import GraphOverlayConfig
 from benchhud.instruments.power_history import PowerSample
+from benchhud.overlay.instrument_theme import DEFAULT_THEME
 from benchhud.overlay.telemetry import _qimage_to_bgra, auto_scale, blit_rgba
-from benchhud.palette import SeriesPalette, palette
-from benchhud.shell.fonts import stream_font
+from benchhud.palette import SeriesPalette
 
 #: (legend label, unit), in the dock chart's order: voltage, current, power.
 SERIES = (("V", "V"), ("A", "A"), ("W", "W"))
-
-
-def _series_colours(colours: SeriesPalette) -> tuple[str, str, str]:
-    return (colours.voltage, colours.current, colours.power)
 
 
 @dataclass(frozen=True)
@@ -120,18 +115,6 @@ def build_graph_model(
 
 # --- rendering (Qt) ------------------------------------------------------
 
-_PANEL_BG = QColor(24, 28, 38, 225)  # the dock chart's dark theme, lightly translucent
-_PANEL_BORDER = "#4f97a8"  # the meter overlay's border, so the two read as a set
-_GRID = QColor(255, 255, 255, 38)
-_LABEL_FG = "#d7e3ea"
-_REFERENCE = "#8a93a3"  # the known-good curve, as in the Meter's chart
-
-_PLOT_W = 320
-_PLOT_H = 110
-_LEGEND_PX = 13
-_PAD = 8
-_RADIUS = 5
-
 
 def _format(value: float | None, unit: str) -> str:
     if value is None:
@@ -153,22 +136,28 @@ def _legend_texts(latest: tuple[float, float, float] | None) -> list[str]:
     ]
 
 
-def _legend_font(px: int) -> QFont:
-    font = stream_font()
-    font.setPixelSize(px)
-    font.setBold(True)
-    return font
+def graph_part(model: GraphModel, scale: float = 1.0, *, legend: str = "values"):
+    """The model as the instrument's trend half (#611).
 
+    ``legend`` is ``"values"`` (each line's letter and live value, for the graph
+    on its own), ``"labels"`` (letters only, beside a readout that already shows
+    the values) or ``"none"``.
+    """
+    from benchhud.overlay.instrument import GraphPart
 
-def _fit_legend_font(texts: list[str], px: int, gap: int, available: int) -> QFont:
-    """The legend font at ``px``, shrunk until the whole legend fits ``available``."""
-    while True:
-        font = _legend_font(px)
-        metrics = QFontMetrics(font)
-        needed = sum(metrics.horizontalAdvance(t) for t in texts) + gap * (len(texts) - 1)
-        if needed <= available or px <= 7:
-            return font
-        px -= 1
+    if legend == "values":
+        texts = tuple(_legend_texts(model.latest))
+    elif legend == "labels":
+        texts = tuple(label for label, _ in SERIES)
+    else:
+        texts = ("",) * len(SERIES)
+    return GraphPart(
+        lines=model.lines,
+        reference=model.reference,
+        legend=texts,
+        waiting=model.is_empty,
+        scale=scale,
+    )
 
 
 def render_graph_image(
@@ -177,83 +166,19 @@ def render_graph_image(
     colours: SeriesPalette | None = None,
     *,
     width: int | None = None,
+    look: str = DEFAULT_THEME,
 ) -> QImage:
-    """Paint the trend panel to an ARGB image. With no history it's an empty, labelled panel.
+    """Paint the trend in its own instrument case (#611). With no history it's an
+    empty, labelled case.
 
-    ``width`` fixes the panel's outer width, so it can line up with the meter
-    readout it's stacked against (#196). The plot stretches to fill it and the
-    legend shrinks if it would overflow. Height always follows ``scale``.
+    ``width`` fixes the case's outer width; the plot stretches to fill it.
+    Height always follows ``scale``.
     """
-    line_colours = _series_colours(colours or palette())
-    factor = max(0.3, scale)
-    pad = max(3, round(_PAD * factor))
-    natural_w = round(_PLOT_W * factor)
-    plot_w = max(60, (width - 2 * pad) if width is not None else natural_w)
-    plot_h = max(24, round(_PLOT_H * factor))
-    texts = _legend_texts(model.latest)
-    legend_font = _fit_legend_font(texts, max(7, round(_LEGEND_PX * factor)), 2 * pad, plot_w)
-    legend_h = QFontMetrics(legend_font).height()
-    radius = max(2, round(_RADIUS * factor))
+    from benchhud.overlay.instrument import render_instrument
 
-    width = plot_w + 2 * pad
-    height = legend_h + plot_h + 3 * pad
-    image = QImage(width, height, QImage.Format.Format_ARGB32)
-    image.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    try:
-        painter.setPen(QPen(QColor(_PANEL_BORDER), 1))
-        painter.setBrush(_PANEL_BG)
-        painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), radius, radius)
-
-        # Legend: a colour chip and the live value of each series, left to right.
-        painter.setFont(legend_font)
-        metrics = QFontMetrics(legend_font)
-        x = float(pad)
-        for colour, text in zip(line_colours, texts, strict=True):
-            painter.setPen(QColor(colour))
-            painter.drawText(
-                QRectF(x, pad, plot_w, legend_h), int(Qt.AlignmentFlag.AlignLeft), text
-            )
-            x += metrics.horizontalAdvance(text) + 2 * pad
-
-        plot = QRectF(pad, legend_h + 2 * pad, plot_w, plot_h)
-        painter.setPen(QPen(_GRID, 1))
-        for i in range(1, 4):  # quarter lines, enough to read a trend by
-            y = plot.top() + plot.height() * i / 4
-            painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
-
-        if model.is_empty:
-            painter.setPen(QColor(_LABEL_FG))
-            painter.drawText(plot, int(Qt.AlignmentFlag.AlignCenter), WAITING)
-
-        line_w = max(1.0, 2.0 * factor)
-        if len(model.reference) >= 2:
-            # The known-good board, dashed and quiet, under the live traces.
-            pen = QPen(QColor(_REFERENCE), line_w, Qt.PenStyle.DashLine)
-            painter.setPen(pen)
-            painter.drawPolyline(
-                QPolygonF(
-                    [
-                        QPointF(plot.left() + px * plot.width(), plot.bottom() - py * plot.height())
-                        for px, py in model.reference
-                    ]
-                )
-            )
-        for colour, line in zip(line_colours, model.lines, strict=True):
-            if len(line) < 2:
-                continue
-            polygon = QPolygonF(
-                [
-                    QPointF(plot.left() + px * plot.width(), plot.bottom() - py * plot.height())
-                    for px, py in line
-                ]
-            )
-            painter.setPen(QPen(QColor(colour), line_w))
-            painter.drawPolyline(polygon)
-    finally:
-        painter.end()
-    return image
+    return render_instrument(
+        None, graph_part(model), scale=scale, look=look, series=colours, width=width
+    )
 
 
 def draw_graph_overlay(
@@ -266,6 +191,7 @@ def draw_graph_overlay(
     margin: int | None = None,
     colours: SeriesPalette | None = None,
     reference: Sequence[tuple[float, float]] = (),
+    look: str = DEFAULT_THEME,
 ) -> np.ndarray:
     """Render the trend and composite it onto ``frame``.
 
@@ -280,7 +206,7 @@ def draw_graph_overlay(
     """
     model = build_graph_model(samples, config.window_seconds, reference)
     scale = auto_scale(frame.shape[1]) * max(0.1, config.scale)
-    image = render_graph_image(model, scale, colours, width=width)
+    image = render_graph_image(model, scale, colours, width=width, look=look)
     if image.isNull():
         return frame
     if margin is None:
