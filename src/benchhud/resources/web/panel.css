@@ -130,8 +130,13 @@ body.offline .live {
   color: var(--dmm);
 }
 
+/* Room for the meter's longest mode token and a typical reading built in, so
+   the case keeps one shape as the mode changes (CONT and oL, VOLT:DC and
+   12.3456 alike) and a page filling its source doesn't grow and shrink with
+   it (#615). An unusually long value (1.23457e+06) still widens it. */
 .dmm .mode {
   flex: 1;
+  min-width: 8.8em;
   color: var(--caption);
   font-size: 11px;
   font-weight: bold;
@@ -140,6 +145,7 @@ body.offline .live {
 
 .dmm .digits {
   font-size: 34px;
+  min-width: 4.9em;
 }
 
 .dmm .unit {
@@ -181,11 +187,14 @@ body.offline .live {
   white-space: nowrap;
 }
 
+/* The 7-segment glyphs fill their line to the top, so without a gap a value
+   touches the caption above it (#615). */
 .cell .reading {
   display: flex;
   align-items: baseline;
   justify-content: flex-end;
   gap: 3px;
+  margin-top: 4px;
 }
 
 .cell .digits {

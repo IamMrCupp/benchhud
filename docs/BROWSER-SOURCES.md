@@ -37,19 +37,26 @@ In OBS: **+** → **Browser** → paste a URL. Every page has a transparent
 background, so there's no chroma key to set up — it layers straight over the
 scope.
 
-Sizes at 1×, with the readouts in a strip / in 2 × 2 (see below):
+Each page fills its source, keeping its shape: size the source to the space it
+should take and the case scales to match, edge to edge less an 8 px margin. A
+source 400 wide gets a case 384 wide, the width of a card in a 400-wide source
+beside it. A source smaller than the case shows all of it, smaller, rather
+than cutting it off.
+
+Natural sizes, at 1×, with the readouts in a strip / in 2 × 2 (see below):
 
 | Page | Strip | Compact |
 |---|---|---|
-| `instrument` | 540 × 280 | 340 × 330 |
-| `meter` | 540 × 140 | 330 × 190 |
-| `graph` | 400 × 200 | 400 × 200 |
+| `instrument` | 526 × 261 | 368 × 312 |
+| `meter` | 526 × 143 | 368 × 194 |
+| `graph` | 376 × 182 | 376 × 182 |
 
-The one-colour themes add a line for the graph's legend, which these allow
-for. In compact, the DMM line can be the widest thing in the case: a long
-reading (resistance in MΩ, say `1.23457e+06`) widens it to about 430. A source smaller than that isn't cut off: the page scales itself down to fit.
-So a meter source sized 400 × 200 for the old look still shows everything, just
-smaller. Make the source bigger to get it back to 1×.
+The one-colour themes add a legend line to the instrument, 18 px taller.
+
+A source with the same shape as the case shows it at its sharpest. The DMM line
+has room for the meter's longest mode and a typical reading built in, so the
+case keeps its shape as the mode changes; an unusually long reading (resistance
+in MΩ, say `1.23457e+06`) widens it, and the case scales down a little to fit.
 
 ## How it looks
 

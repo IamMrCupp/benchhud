@@ -128,9 +128,16 @@ def test_a_case_wider_than_its_source_is_scaled_down_to_fit(run) -> None:
     assert fit["transform"] == f"scale({(400 - 16) / 526:.3f})"
 
 
-def test_a_case_that_fits_is_left_at_its_own_size(run) -> None:
-    """Measured unscaled each time, so a source made bigger drops the old scale."""
-    fit = run(fit={"source": [800, 400], "natural": [526, 139]})["fit"]
+def test_a_smaller_case_is_scaled_up_to_fill_its_source(run) -> None:
+    """#615: a 400-wide source beside a 384-wide card gets a 384-wide case."""
+    fit = run(fit={"source": [400, 360], "natural": [352, 296]})["fit"]
+    assert fit["scale"] == pytest.approx(384 / 352)
+    assert fit["transform"] == f"scale({384 / 352:.3f})"
+
+
+def test_a_case_that_already_fills_its_source_is_left_alone(run) -> None:
+    """Measured unscaled each time, so an old scale never lingers."""
+    fit = run(fit={"source": [542, 155], "natural": [526, 139]})["fit"]
     assert fit == {"scale": 1, "transform": ""}
 
 

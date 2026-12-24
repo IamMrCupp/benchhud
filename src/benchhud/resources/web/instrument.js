@@ -22,10 +22,10 @@ function applyTheme(theme) {
   document.body.classList.toggle("layout-strip", theme.layout !== "compact");
 }
 
-// Shrink the case to fit the source it's in, rather than let OBS cut it off.
-// A meter source sized 400 x 200 for the old look is narrower than the strip
-// (#611). Never scaled up: a source sized larger keeps the case at 1x, and OBS
-// scales a source itself.
+// Scale the case to fill the source it's in, keeping its shape: a source sized
+// to sit beside something else (a card below it, say) gets a case exactly that
+// wide (#615), and one smaller than the case shows all of it rather than let OBS
+// cut it off (#611). The body's padding is kept clear on every side.
 const SOURCE_MARGIN = 16;
 
 function fitToSource(el) {
@@ -33,11 +33,10 @@ function fitToSource(el) {
   const box = el.getBoundingClientRect();
   if (!box.width || !box.height) return 1;
   const scale = Math.min(
-    1,
     (window.innerWidth - SOURCE_MARGIN) / box.width,
     (window.innerHeight - SOURCE_MARGIN) / box.height,
   );
-  if (scale < 1) {
+  if (scale > 0 && Math.abs(scale - 1) > 0.001) {
     el.style.transformOrigin = "top left";
     el.style.transform = `scale(${scale.toFixed(3)})`;
   }
