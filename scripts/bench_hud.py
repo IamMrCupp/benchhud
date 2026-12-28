@@ -5,6 +5,8 @@
     uv run scripts/bench_hud.py --no-reduced-live     # full-size live decode
     uv run scripts/bench_hud.py --no-feeds --fps 30 --json after.json
     uv run scripts/bench_hud.py --compare before.json after.json
+    uv run scripts/bench_hud.py --tracemalloc --duration 600   # what's live, what grew (#625)
+    uv run --with memray scripts/bench_hud.py --memray w.bin  # what a frame allocates
 
 It builds the real ``MainWindow`` on Qt's offscreen platform and starts its
 preview, thermal and output loops, so the code measured is the code the bench
@@ -22,8 +24,10 @@ runs. Only the three ends that need hardware are swapped:
 
 It reports output fps, CPU (whole process and per thread), time per pipeline
 stage and memory, as a table and, with ``--json``, as a file two runs can be
-compared from. Numbers are for comparing two builds or two settings on one
-machine. They are not the bench's numbers unless they were taken on the bench.
+compared from. ``--tracemalloc`` and ``--memray`` add allocation sites, growth
+and per-frame churn (docs/BENCHMARK.md, "Memory"). Numbers are for comparing
+two builds or two settings on one machine. They are not the bench's numbers
+unless they were taken on the bench.
 """
 
 from __future__ import annotations
@@ -401,6 +405,263 @@ def _thread_table(
     return source, table
 
 
+# --- memory (#625) --------------------------------------------------------------
+
+#: Frames kept per allocation under ``--tracemalloc``: enough to climb out of
+#: numpy's and OpenCV's wrappers to the benchhud line that asked for the memory.
+_TRACE_FRAMES = 24
+
+#: memray's record types that give memory back rather than take it.
+_FREES = {"FREE", "MUNMAP", "PYMALLOC_FREE"}
+
+
+class SiteNamer:
+    """Names an allocation after the innermost frame in benchhud's own code.
+
+    An array numpy allocates for ``np.clip`` is charged to the benchhud line
+    that called ``np.clip``, not to numpy. Memory this script allocates (the
+    stand-in cameras, the generated clip) is marked as the benchmark's: on the
+    bench a camera driver does that work instead.
+    """
+
+    def __init__(self, package_dir: Path, script: Path) -> None:
+        self._package = str(package_dir) + os.sep
+        self._root = str(package_dir.parent) + os.sep
+        self._script = str(script)
+
+    def name(self, frames: list[tuple[str, int, str]]) -> str:
+        """``frames`` are ``(filename, line, function)``, innermost first."""
+        if not frames:
+            return "(no Python frame: an OpenCV or Qt thread)"
+        for filename, line, function in frames:
+            if filename == self._script:
+                return f"bench_hud.py:{line} {function} (benchmark)"
+            if filename.startswith(self._package):
+                return f"{filename[len(self._root) :]}:{line} {function}"
+        filename, line, function = frames[0]
+        return f"{Path(filename).name}:{line} {function}"
+
+
+def _is_benchmark(site: str) -> bool:
+    return site.endswith("(benchmark)")
+
+
+def _hud_bytes(sites: dict[str, list[float]]) -> int:
+    """Bytes at every site but the benchmark's own: the stand-ins, the clip,
+    the tick log. Those would read as growth that isn't the HUD's."""
+    return int(sum(size for site, (size, _n) in sites.items() if not _is_benchmark(site)))
+
+
+def _top(sites: dict[str, list[float]], index: int, count: int) -> list[dict]:
+    rows = sorted(sites.items(), key=lambda kv: -kv[1][index])[:count]
+    return [{"site": site, "bytes": int(size), "count": int(n)} for site, (size, n) in rows]
+
+
+class TraceMalloc:
+    """``--tracemalloc``: what's live, what grew, and what a tick holds at once.
+
+    tracemalloc sees Python objects and numpy's array buffers (numpy reports
+    those to it), not memory Qt or OpenCV allocate in C++. It can't count
+    memory that comes and goes between two snapshots: ``--memray`` does that.
+    """
+
+    def __init__(self, namer: SiteNamer, top: int) -> None:
+        import tracemalloc
+
+        self._tm = tracemalloc
+        self._namer = namer
+        self._top = top
+        self._lines: dict[tuple[str, int], str] = {}
+        self._undo: list[tuple[Any, str, Any, bool]] = []
+        self.on = False
+        self.ticks: dict[str, list[int]] = {}
+        self._window_peak = 0
+        self._started = False
+
+    def start(self) -> None:
+        # Already on (PYTHONTRACEMALLOC, a test): use it, and leave it on after.
+        self._started = not self._tm.is_tracing()
+        if self._started:
+            self._tm.start(_TRACE_FRAMES)
+
+    def stop(self) -> None:
+        if self._started:
+            self._tm.stop()
+
+    def wrap_tick(self, owner: Any, attr: str, label: str) -> None:
+        """Record how far above its starting point ``owner.attr`` takes the heap."""
+        original = getattr(owner, attr)
+        had_own = attr in getattr(owner, "__dict__", {})
+        self._undo.append((owner, attr, original, had_own))
+        tm = self._tm
+
+        def wrapper(*args, **kwargs):
+            if not self.on:
+                return original(*args, **kwargs)
+            current, peak = tm.get_traced_memory()
+            self._window_peak = max(self._window_peak, peak)
+            tm.reset_peak()
+            try:
+                return original(*args, **kwargs)
+            finally:
+                self.ticks.setdefault(label, []).append(tm.get_traced_memory()[1] - current)
+
+        setattr(owner, attr, wrapper)
+
+    def restore(self) -> None:
+        for owner, attr, original, had_own in reversed(self._undo):
+            if had_own:
+                setattr(owner, attr, original)
+            else:
+                delattr(owner, attr)
+        self._undo.clear()
+
+    def _snapshot(self):
+        # Raw: grouping them allocates, so that waits until tracing has stopped.
+        return self._tm.take_snapshot()
+
+    def _sites(self, snapshot) -> tuple[dict[str, list[float]], int]:
+        snapshot = snapshot.filter_traces(
+            [self._tm.Filter(False, self._tm.__file__, all_frames=True)]
+        )
+        sites: dict[str, list[float]] = {}
+        for trace in snapshot.traces:
+            frames = [(f.filename, f.lineno, self._source(f)) for f in reversed(trace.traceback)]
+            entry = sites.setdefault(self._namer.name(frames), [0, 0])
+            entry[0] += trace.size
+            entry[1] += 1
+        return sites, _hud_bytes(sites)
+
+    def _source(self, frame) -> str:
+        """The source line, standing in for the function name tracemalloc lacks."""
+        key = (frame.filename, frame.lineno)
+        if key not in self._lines:
+            import linecache
+
+            text = linecache.getline(frame.filename, frame.lineno).strip()
+            self._lines[key] = f"`{text[:48]}`" if text else ""
+        return self._lines[key]
+
+    def begin(self) -> None:
+        self._first = self._snapshot()
+        self._tm.reset_peak()
+        self._window_peak = 0
+        self.on = True
+
+    def finish(self) -> None:
+        self.on = False
+        self._window_peak = max(self._window_peak, self._tm.get_traced_memory()[1])
+        self._last = self._snapshot()
+
+    def report(self) -> dict:
+        """Group the two snapshots by site. Call it after :meth:`stop`."""
+        first, first_total = self._sites(self._first)
+        last, last_total = self._sites(self._last)
+        growth = {
+            site: [size - first.get(site, [0, 0])[0], n - first.get(site, [0, 0])[1]]
+            for site, (size, n) in last.items()
+        }
+        for site, (size, n) in first.items():
+            growth.setdefault(site, [-size, -n])
+        ticks = {}
+        for label, values in self.ticks.items():
+            ordered = sorted(values)
+            ticks[label] = {
+                "calls": len(values),
+                "mean_bytes": int(sum(values) / len(values)),
+                "p95_bytes": int(ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]),
+                "max_bytes": int(ordered[-1]),
+            }
+        return {
+            # The benchmark's own sites are left out of these two, not the tables.
+            "traced_start_bytes": first_total,
+            "traced_end_bytes": last_total,
+            "benchmark_end_bytes": int(sum(v[0] for k, v in last.items() if _is_benchmark(k))),
+            "traced_peak_bytes": self._window_peak,
+            "live_by_size": _top(last, 0, self._top),
+            "live_by_count": _top(last, 1, self._top),
+            "grew": [row for row in _top(growth, 0, self._top) if row["bytes"] > 0],
+            "ticks": ticks,
+        }
+
+
+class MemrayChurn:
+    """``--memray FILE``: every allocation in the measured window, freed or not.
+
+    memray hooks malloc itself, so it sees Qt's and OpenCV's buffers as well as
+    numpy's. Python's small objects come from pymalloc's arenas and show up as
+    those arenas, not one by one. The capture is kept in ``FILE`` for
+    ``memray stats`` or ``memray flamegraph``.
+    """
+
+    def __init__(self, path: Path, namer: SiteNamer, top: int) -> None:
+        try:
+            import memray
+        except ImportError:
+            raise SystemExit(
+                "--memray needs memray: uv run --with memray scripts/bench_hud.py --memray FILE"
+            ) from None
+        self._memray = memray
+        self._path = path
+        self._namer = namer
+        self._top = top
+        self._tracker = None
+
+    def begin(self) -> None:
+        self._path.unlink(missing_ok=True)  # memray won't write over a file
+        self._tracker = self._memray.Tracker(self._path)
+        self._tracker.__enter__()
+
+    def finish(self) -> None:
+        if self._tracker is not None:
+            self._tracker.__exit__(None, None, None)
+            self._tracker = None
+
+    def report(self, frames: int, seconds: float) -> dict:
+        reader = self._memray.FileReader(self._path)
+        frees = {self._memray.AllocatorType[name].value for name in _FREES}
+        by_stack: dict[int, list[float]] = {}
+        example: dict[int, Any] = {}
+        for record in reader.get_allocation_records():
+            if int(record.allocator) in frees:
+                continue
+            entry = by_stack.get(record.stack_id)
+            if entry is None:
+                entry = by_stack[record.stack_id] = [0, 0]
+                example[record.stack_id] = record
+            entry[0] += record.size
+            entry[1] += record.n_allocations
+        sites: dict[str, list[float]] = {}
+        for stack_id, (size, n) in by_stack.items():
+            frames_ = [(f, line, fn) for fn, f, line in example[stack_id].stack_trace()]
+            entry = sites.setdefault(self._namer.name(frames_), [0, 0])
+            entry[0] += size
+            entry[1] += n
+        total_bytes = sum(size for size, _n in sites.values())
+        total_count = sum(n for _size, n in sites.values())
+        # The stand-in cameras' work is a driver's on the bench: not the HUD's.
+        hud = [v for site, v in sites.items() if not _is_benchmark(site)]
+        hud_bytes = sum(size for size, _n in hud)
+        hud_count = sum(n for _size, n in hud)
+        per = max(frames, 1)
+        return {
+            "file": str(self._path),
+            "frames": frames,
+            "seconds": round(seconds, 2),
+            "allocated_bytes": int(total_bytes),
+            "allocations": int(total_count),
+            "benchmark_bytes": int(total_bytes - hud_bytes),
+            # Per composite frame, but not all of it follows the frame rate: the
+            # thermal is read at the camera's rate whatever the cap. Compare two
+            # runs at the same fps, or use the per-second figure.
+            "per_frame_bytes": int(hud_bytes / per),
+            "per_frame_allocations": round(hud_count / per, 1),
+            "per_second_bytes": int(hud_bytes / max(seconds, 1e-9)),
+            "by_size": _top(sites, 0, self._top),
+            "by_count": _top(sites, 1, self._top),
+        }
+
+
 #: The stage table, in pipeline order: (name, thread, depth in the tree).
 _STAGE_ROWS = (
     ("scope decode", "scope reader", 0),
@@ -441,6 +702,15 @@ def run(args: argparse.Namespace) -> dict:
     from benchhud.shell.main_window import MainWindow
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
+
+    import benchhud
+
+    # Not resolved: frames carry the path the code was imported from, symlinks and all.
+    namer = SiteNamer(
+        Path(os.path.abspath(benchhud.__file__)).parent, Path(os.path.abspath(__file__))
+    )
+    traced = TraceMalloc(namer, args.top) if args.tracemalloc else None
+    churn = MemrayChurn(args.memray, namer, args.top) if args.memray is not None else None
 
     # The app sets this once in main(); here it's put back afterwards, so a run
     # inside a longer process (the test suite) leaves the count as it found it.
@@ -517,7 +787,14 @@ def run(args: argparse.Namespace) -> dict:
         probes["thermal reader"] = probe
         return FallbackFrameSource(camera, None, name="synthetic thermal")
 
-    window = MainWindow(config, scanner=_NoDevices(), job_store=JobStore())
+    if traced is not None:  # before the window exists, so its startup is in the live table
+        traced.start()
+    try:
+        window = MainWindow(config, scanner=_NoDevices(), job_store=JobStore())
+    except BaseException:
+        if traced is not None:
+            traced.stop()
+        raise
     window._linux_output = True  # the extra feeds are Linux-only in the app
     try:
         # Instance attributes shadow the methods, so the timers, the pumps and
@@ -538,6 +815,9 @@ def run(args: argparse.Namespace) -> dict:
         stages.wrap(window.composite_view, "show_frame", "composite view")
         stages.wrap(main_window, "compose", "compose (blend)")
         stages.wrap(main_window, "thermal_frame", "thermal feed colourise")
+        if traced is not None:
+            traced.wrap_tick(window, "_preview_tick", "scope tick")
+            traced.wrap_tick(window, "_thermal_tick", "thermal tick")
 
         window.show()
         window.start_preview(scope_factory)
@@ -569,6 +849,12 @@ def run(args: argparse.Namespace) -> dict:
             thermal_frames.append(captures["thermal"].index if "thermal" in captures else 0)
 
         def begin() -> None:
+            # The snapshot and the tracker's start aren't the HUD's work: keep
+            # them out of the measured time.
+            if traced is not None:
+                traced.begin()
+            if churn is not None:
+                churn.begin()
             mark()
             clock.on = True
             # Timed from here, so a slow start can't eat into the window.
@@ -577,6 +863,10 @@ def run(args: argparse.Namespace) -> dict:
         def finish() -> None:
             clock.on = False
             mark()
+            if churn is not None:
+                churn.finish()
+            if traced is not None:
+                traced.finish()
             loop.quit()
 
         # A local loop, not app.exec(): quitting the application would also end
@@ -590,10 +880,16 @@ def run(args: argparse.Namespace) -> dict:
             raise RuntimeError("the measurement window never closed")
         rss_now = _rss_mb()
     finally:
+        if churn is not None:
+            churn.finish()  # a no-op unless the window never closed
         window.close()
+        if traced is not None:
+            traced.restore()
         stages.restore()
         app.processEvents()
         cv2.setNumThreads(threads_before)
+        if traced is not None:
+            traced.stop()
 
     start, end = snaps
     wall = end.wall - start.wall
@@ -642,6 +938,7 @@ def run(args: argparse.Namespace) -> dict:
             "rgb_node": args.rgb_node,
             "opencv_threads": opencv_threads,
             "window": list(args.window),
+            "profiler": "tracemalloc" if args.tracemalloc else "memray" if args.memray else None,
             "duration_s": round(wall, 2),
             "warmup_s": args.warmup,
         },
@@ -672,6 +969,10 @@ def run(args: argparse.Namespace) -> dict:
         "memory": {
             "peak_rss_mb": round(_peak_rss_mb(), 1),
             "rss_mb": round(rss_now, 1) if rss_now is not None else None,
+            "tracemalloc": traced.report() if traced is not None else None,
+            "churn": churn.report(sinks["bench-composite"].frames, wall)
+            if churn is not None
+            else None,
         },
     }
 
@@ -721,6 +1022,7 @@ def format_result(result: dict) -> str:
     lines.append(f"{'peak RSS':<26}{memory['peak_rss_mb']:>8.1f} MB")
     if memory["rss_mb"] is not None:
         lines.append(f"{'RSS at the end':<26}{memory['rss_mb']:>8.1f} MB")
+    lines += _format_memory(memory)
     lines += ["", f"{'thread':<34}{'CPU %':>8}"]
     lines += [f"{row['name']:<34}{row['cpu_pct']:>8.1f}" for row in cpu["threads"]]
     if not cpu["threads"]:
@@ -733,6 +1035,57 @@ def format_result(result: dict) -> str:
             f"{row['ms_per_call']:>10.3f}{row['core_pct']:>8.1f}"
         )
     return "\n".join(lines)
+
+
+def _mib(n: float) -> str:
+    return f"{n / 2**20:.2f} MiB"
+
+
+def _format_sites(title: str, rows: list[dict]) -> list[str]:
+    lines = ["", f"{title:<70}{'MiB':>10}{'blocks':>10}"]
+    for row in rows:
+        lines.append(f"{row['site'][:70]:<70}{row['bytes'] / 2**20:>10.2f}{row['count']:>10}")
+    return lines
+
+
+def _format_memory(memory: dict) -> list[str]:
+    lines: list[str] = []
+    traced = memory.get("tracemalloc")
+    if traced:
+        grew = traced["traced_end_bytes"] - traced["traced_start_bytes"]
+        lines += [
+            "",
+            f"tracemalloc: {_mib(traced['traced_start_bytes'])} traced at the start of the "
+            f"window, {_mib(traced['traced_end_bytes'])} at the end ({grew / 2**20:+.2f} MiB), "
+            f"peak {_mib(traced['traced_peak_bytes'])}",
+            f"  the benchmark's own sites are left out of those totals "
+            f"({_mib(traced['benchmark_end_bytes'])} at the end); the peak counts everything",
+        ]
+        for label, tick in traced["ticks"].items():
+            lines.append(
+                f"  held at once during a {label} (all threads): mean {_mib(tick['mean_bytes'])}, "
+                f"p95 {_mib(tick['p95_bytes'])}, max {_mib(tick['max_bytes'])} "
+                f"({tick['calls']} ticks)"
+            )
+        lines += _format_sites("live at the end, by size", traced["live_by_size"])
+        lines += _format_sites("live at the end, by count", traced["live_by_count"])
+        lines += _format_sites("grew over the window", traced["grew"] or [])
+    churn = memory.get("churn")
+    if churn:
+        ours = churn["benchmark_bytes"] / max(churn["frames"], 1)
+        lines += [
+            "",
+            f"memray: {churn['allocated_bytes'] / 2**30:.2f} GiB in {churn['allocations']} "
+            f"allocations over {churn['frames']} composite frames",
+            f"  the HUD's, per composite frame: {_mib(churn['per_frame_bytes'])} in "
+            f"{churn['per_frame_allocations']:g} allocations; "
+            f"{churn['per_second_bytes'] / 2**20:.1f} MiB/s",
+            f"  left out as the benchmark's own (stand-in cameras): {_mib(ours)} a frame",
+            f"  capture kept in {churn['file']} for memray stats / flamegraph",
+        ]
+        lines += _format_sites("allocated over the window, by size", churn["by_size"])
+        lines += _format_sites("allocated over the window, by count", churn["by_count"])
+    return lines
 
 
 def format_comparison(before: dict, after: dict) -> str:
@@ -772,6 +1125,27 @@ def format_comparison(before: dict, after: dict) -> str:
         row(f"  {name}", a, b, "% core")
     row("peak RSS", before["memory"]["peak_rss_mb"], after["memory"]["peak_rss_mb"], "MB")
     row("RSS at the end", before["memory"]["rss_mb"], after["memory"]["rss_mb"], "MB")
+    churn_a, churn_b = (r["memory"].get("churn") or {} for r in (before, after))
+    if churn_a or churn_b:
+        mib = [c["per_frame_bytes"] / 2**20 if c else None for c in (churn_a, churn_b)]
+        row("allocated per frame", *mib, "MiB")
+        count = [c["per_frame_allocations"] if c else None for c in (churn_a, churn_b)]
+        row("allocations per frame", *count, "")
+        rate = [c["per_second_bytes"] / 2**20 if c else None for c in (churn_a, churn_b)]
+        row("allocated per second", *rate, "MiB/s")
+    traced_a, traced_b = (r["memory"].get("tracemalloc") or {} for r in (before, after))
+    if traced_a or traced_b:
+        grew = [
+            (t["traced_end_bytes"] - t["traced_start_bytes"]) / 2**20 if t else None
+            for t in (traced_a, traced_b)
+        ]
+        row("traced growth over the window", *grew, "MiB")
+        for label in ("scope tick", "thermal tick"):
+            held = [
+                t["ticks"][label]["mean_bytes"] / 2**20 if t and label in t["ticks"] else None
+                for t in (traced_a, traced_b)
+            ]
+            row(f"held at once, {label}", *held, "MiB")
     lines.append("stages, ms per call:")
     for name, a, b in _paired(before["stages"], after["stages"], "ms_per_call"):
         row(f"  {name}", a, b, "ms")
@@ -859,6 +1233,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--thermal-fps", type=float, default=25.0, help="thermal camera rate (25)")
     parser.add_argument(
         "--window", type=_pair, default=(1200, 760), help="HUD window size (1200x760)"
+    )
+    memory = parser.add_mutually_exclusive_group()
+    memory.add_argument(
+        "--tracemalloc",
+        action="store_true",
+        help="trace Python and numpy allocations: what's live, what grew over the window, "
+        "and what a tick holds at once (slows the run)",
+    )
+    memory.add_argument(
+        "--memray",
+        type=Path,
+        metavar="FILE",
+        help="capture every allocation in the window with memray, into FILE, and report what "
+        "a frame allocates (needs `uv run --with memray`)",
+    )
+    parser.add_argument(
+        "--top", type=int, default=10, help="allocation sites listed per table (10)"
     )
     parser.add_argument("--json", type=Path, help="also write the result here as JSON")
     parser.add_argument(

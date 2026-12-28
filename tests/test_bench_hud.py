@@ -118,3 +118,132 @@ def test_compare_lines_two_results_up(bench_hud, tmp_path, capsys) -> None:
     out = capsys.readouterr().out
     assert "reduced_live False -> True" in out
     assert "-16.00 ms" in out and "+0.50 fps" in out
+
+
+# --- the memory pass (#625) ---------------------------------------------------
+
+
+def test_tracemalloc_reports_sites_growth_and_ticks(bench_hud, qapp) -> None:
+    import tracemalloc
+
+    result = _run(bench_hud, "--tracemalloc", "--top", "5", "--no-feeds")
+
+    traced = result["memory"]["tracemalloc"]
+    assert result["memory"]["churn"] is None
+    assert traced["traced_start_bytes"] > 0 and traced["traced_end_bytes"] > 0
+    assert traced["traced_peak_bytes"] >= traced["traced_end_bytes"]
+    for table, key in (("live_by_size", "bytes"), ("live_by_count", "count")):
+        rows = traced[table]
+        assert 0 < len(rows) <= 5
+        assert [row[key] for row in rows] == sorted((row[key] for row in rows), reverse=True)
+    sites = [row["site"] for row in traced["live_by_size"] + traced["live_by_count"]]
+    assert any(site.startswith("benchhud/") for site in sites)  # charged to our code
+    assert all(row["bytes"] > 0 for row in traced["grew"])
+    assert set(traced["ticks"]) == {"scope tick", "thermal tick"}
+    assert all(tick["calls"] > 0 and tick["max_bytes"] >= 0 for tick in traced["ticks"].values())
+    assert not tracemalloc.is_tracing()  # switched off again for the rest of the process
+    assert result["config"]["profiler"] == "tracemalloc"
+    # The benchmark's own sites (the tick log grows every tick) aren't growth.
+    assert traced["benchmark_end_bytes"] > 0
+
+    json.dumps(result)
+    text = bench_hud.format_result(result)
+    assert "tracemalloc:" in text and "held at once during a scope tick" in text
+    assert "live at the end, by size" in text
+
+
+def test_memray_reports_what_a_frame_allocates(bench_hud, qapp, tmp_path) -> None:
+    pytest.importorskip("memray")
+    capture = tmp_path / "window.bin"
+    capture.write_bytes(b"an old capture")  # written over, as --json is
+
+    result = _run(bench_hud, "--memray", str(capture), "--top", "5", "--no-feeds")
+
+    churn = result["memory"]["churn"]
+    assert result["memory"]["tracemalloc"] is None
+    assert capture.stat().st_size > 1000
+    assert churn["frames"] > 0 and churn["allocations"] > churn["frames"]
+    hud = churn["allocated_bytes"] - churn["benchmark_bytes"]
+    assert 0 < churn["benchmark_bytes"] < churn["allocated_bytes"]  # the stand-ins allocate
+    assert churn["per_frame_bytes"] == hud // churn["frames"]
+    assert churn["per_second_bytes"] == pytest.approx(hud / churn["seconds"], rel=0.01)
+    assert result["config"]["profiler"] == "memray"
+    assert any(row["site"].startswith("benchhud/") for row in churn["by_size"])
+    text = bench_hud.format_result(result)
+    assert "per composite frame:" in text and "allocated over the window, by size" in text
+
+
+def test_growth_leaves_the_benchmarks_own_sites_out(bench_hud) -> None:
+    sites = {
+        "benchhud/overlay/composite.py:63 colorize": [3000, 2],
+        "bench_hud.py:492 wrapper (benchmark)": [900, 40],
+        "(no Python frame: an OpenCV or Qt thread)": [100, 1],
+    }
+    assert bench_hud._hud_bytes(sites) == 3100
+
+
+def test_tracing_already_on_is_left_on(bench_hud, qapp) -> None:
+    import tracemalloc
+
+    tracemalloc.start()
+    try:
+        result = _run(bench_hud, "--tracemalloc", "--no-feeds", "--no-thermal")
+        assert tracemalloc.is_tracing()
+    finally:
+        tracemalloc.stop()
+    assert result["memory"]["tracemalloc"]["traced_end_bytes"] > 0
+
+
+def test_the_memory_modes_are_one_at_a_time(bench_hud) -> None:
+    with pytest.raises(SystemExit):
+        bench_hud.build_parser().parse_args(["--tracemalloc", "--memray", "x.bin"])
+
+
+def test_an_allocation_is_charged_to_the_benchhud_line_that_asked(bench_hud, tmp_path) -> None:
+    package, script = tmp_path / "src" / "benchhud", tmp_path / "scripts" / "bench_hud.py"
+    namer = bench_hud.SiteNamer(package, script)
+    numpy_frame = ("/venv/numpy/_core/_methods.py", 113, "_clip")
+    ours = (str(package / "overlay" / "composite.py"), 63, "colorize")
+    harness = (str(script), 195, "read")
+
+    assert namer.name([numpy_frame, ours, harness]) == "benchhud/overlay/composite.py:63 colorize"
+    assert namer.name([numpy_frame, harness, ours]) == "bench_hud.py:195 read (benchmark)"
+    assert namer.name([numpy_frame]) == "_methods.py:113 _clip"
+    assert namer.name([]).startswith("(no Python frame")
+
+
+def test_compare_lines_up_the_memory_numbers(bench_hud, tmp_path, capsys) -> None:
+    def result(per_frame_mib: float, grew_mib: float) -> dict:
+        return {
+            "host": {},
+            "clip": {},
+            "config": {"duration_s": 20, "profiler": "memray" if grew_mib > 0.75 else None},
+            "fps": {"composite": 15.6, "scope_feed": None, "thermal_feed": None},
+            "cpu": {"total_pct": 40.0, "threads": []},
+            "memory": {
+                "peak_rss_mb": 300.0,
+                "rss_mb": None,
+                "churn": {
+                    "per_frame_bytes": per_frame_mib * 2**20,
+                    "per_frame_allocations": 1800,
+                    "per_second_bytes": per_frame_mib * 15.6 * 2**20,
+                },
+                "tracemalloc": {
+                    "traced_start_bytes": 40 * 2**20,
+                    "traced_end_bytes": (40 + grew_mib) * 2**20,
+                    "ticks": {"scope tick": {"mean_bytes": 7.5 * 2**20}},
+                },
+            },
+            "stages": [],
+        }
+
+    before, after = tmp_path / "a.json", tmp_path / "b.json"
+    before.write_text(json.dumps(result(42.0, 1.0)))
+    after.write_text(json.dumps(result(28.0, 0.5)))
+    assert bench_hud.main(["--compare", str(before), str(after)]) == 0
+    out = capsys.readouterr().out
+    assert "allocated per frame" in out and "-14.00 MiB" in out
+    assert "allocated per second" in out
+    assert "profiler memray -> None" in out  # a profiled run against a plain one says so
+    assert "traced growth over the window" in out and "-0.50 MiB" in out
+    assert "held at once, scope tick" in out
