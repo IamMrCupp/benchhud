@@ -12,7 +12,7 @@ from benchhud import __version__
 
 #: First arguments that are a command, answered on the terminal with no window.
 COMMANDS = frozenset(
-    {"-V", "--version", "udev-rules", "kwin-rule", "config", "job", "virtual-camera"}
+    {"-V", "--version", "udev-rules", "kwin-rule", "config", "job", "virtual-camera", "update"}
 )
 
 
@@ -74,6 +74,15 @@ def main(argv: list[str] | None = None) -> int:
         from benchhud.output.softcam_register import main as virtual_camera_main
 
         return virtual_camera_main(argv[1:])
+
+    if argv[:2] == ["update", "where"]:
+        # Which copy is running, and can it install an update (#626, #627).
+        from benchhud.update_install import where_main
+
+        return where_main(argv[2:])
+    if argv and argv[0] == "update":
+        print("usage: benchhud update where [--to FILE]", file=sys.stderr)
+        return 2
 
     # Import Qt + shell lazily so ``--version`` stays display-free.
     from PySide6.QtCore import QCoreApplication, Qt

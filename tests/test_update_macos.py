@@ -104,6 +104,16 @@ def test_the_bundle_is_found_from_the_executable(tmp_path) -> None:
     assert running_bundle(str(nested)) == app.resolve()
 
 
+def test_the_bundle_is_asked_of_the_os_not_sys_executable(tmp_path, monkeypatch) -> None:
+    """Found in review: Briefcase's launcher sets sys.executable to ""."""
+    app = _app(tmp_path)
+    monkeypatch.setattr(update_macos, "current_executable", lambda: app / "Contents/MacOS/benchhud")
+    monkeypatch.setattr("sys.executable", "")
+    assert running_bundle() == app
+    monkeypatch.setattr(update_macos, "current_executable", lambda: None)
+    assert running_bundle() is None
+
+
 def test_a_copy_that_can_replace_itself(tmp_path) -> None:
     app = _app(tmp_path)
     assert refusal(app, caskrooms=[tmp_path / "Caskroom"]) is None

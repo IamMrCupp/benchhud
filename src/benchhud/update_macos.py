@@ -29,7 +29,6 @@ import plistlib
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -37,6 +36,7 @@ from pathlib import Path
 
 from benchhud.update_install import (
     InstallError,
+    current_executable,
     download,
     release_asset,
 )
@@ -81,8 +81,10 @@ def running_bundle(executable: str | None = None) -> Path | None:
     The outermost one: the bundled Python can sit in a ``Python.app`` of its
     own inside the framework, and that's not the app to replace.
     """
-    path = Path(executable or sys.executable).resolve()
-    apps = [parent for parent in path.parents if parent.suffix == ".app"]
+    found = Path(executable).resolve() if executable else current_executable()
+    if found is None:
+        return None
+    apps = [parent for parent in found.parents if parent.suffix == ".app"]
     return apps[-1] if apps else None
 
 

@@ -201,3 +201,42 @@ def test_linux_stays_on_apt() -> None:
     assert update_install.platform_installer("linux") is None
     assert type(update_install.platform_installer("darwin")).__name__ == "MacInstaller"
     assert type(update_install.platform_installer("win32")).__name__ == "WindowsInstaller"
+
+
+# --- which copy is this? -----------------------------------------------------
+
+
+def test_the_executable_comes_from_the_os_not_sys_executable(monkeypatch) -> None:
+    """Briefcase's launchers set sys.executable to "" (found in review)."""
+    monkeypatch.setattr("sys.executable", "")
+    found = update_install.current_executable()
+    assert found is not None and found.is_absolute() and found.exists()
+
+
+def test_argv0_is_the_fallback(monkeypatch, tmp_path) -> None:
+    exe = tmp_path / "benchhud"
+    exe.write_text("")
+    monkeypatch.setattr("sys.executable", "")
+    monkeypatch.setattr("sys.orig_argv", [str(exe)], raising=False)
+    assert update_install.current_executable(platform="plan9") == exe.resolve()
+
+
+def test_update_where_says_which_copy_and_why_not(capsys, tmp_path) -> None:
+    import json
+
+    assert update_install.where_main([]) == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert set(answer) == {"executable", "installer", "install", "refusal"}
+    assert answer["refusal"]  # a test run is never an install that can replace itself
+
+    out = tmp_path / "where.json"
+    assert update_install.where_main(["--to", str(out)]) == 0
+    assert json.loads(out.read_text()) == answer
+    assert update_install.where_main(["--bogus"]) == 2
+
+
+def test_update_where_is_a_terminal_command() -> None:
+    from benchhud import app
+
+    assert "update" in app.COMMANDS
+    assert app.main(["update", "nonsense"]) == 2

@@ -408,6 +408,20 @@ jobs:
           "$app" config set intake.base_url http://127.0.0.1:8401
           grep -q 'base_url = "http://127.0.0.1:8401"' "$BENCHHUD_CONFIG"
 
+      # The in-app update (#626) has to find the app it's running from. Briefcase's
+      # launcher leaves sys.executable empty, so ask the built app itself.
+      - name: The app finds itself for an in-app update
+        run: |
+          app=build/benchhud/macos/app/benchhud.app
+          where=$("$app/Contents/MacOS/benchhud" update where)
+          echo "$where"
+          python3 -c '
+          import json, sys
+          answer, app = json.loads(sys.argv[1]), sys.argv[2]
+          assert answer["install"] == app, (answer["install"], app)
+          assert answer["refusal"] is None, answer["refusal"]
+          ' "$where" "$(cd "$app" && pwd -P)"
+
       # The bundled Python has no CA certificates of its own, so HTTPS only
       # works through truststore and the Keychain (#560). Run the update
       # check's real lookup with the bundle's own interpreter and packages.
@@ -645,6 +659,19 @@ jobs:
           Write-Host "installed at: $($exe.DirectoryName)"
           Get-ChildItem $exe.DirectoryName | Format-Table Name, Length
           "BENCHHUD_EXE=$($exe.FullName)" | Out-File -Append $env:GITHUB_ENV
+
+      # The in-app update (#627) has to find the install it's running from.
+      # The GUI stub has no console, so the answer goes to a file.
+      - name: The installed app finds itself for an in-app update
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'where.json'
+          $p = Start-Process $env:BENCHHUD_EXE -ArgumentList 'update', 'where', '--to', "`"$out`"" `
+            -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "update where exited with $($p.ExitCode)" }
+          $where = Get-Content $out -Raw | ConvertFrom-Json
+          $where | Format-List
+          if ($where.install -ne $env:BENCHHUD_EXE) { throw "found $($where.install), expected $env:BENCHHUD_EXE" }
+          if ($where.refusal) { throw "refused: $($where.refusal)" }
 
       - name: It reports a version
         run: |

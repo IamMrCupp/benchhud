@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -77,6 +78,68 @@ class Installer(Protocol):
 
     def launch(self, prepared: PreparedUpdate) -> None:
         """Start the install; it finishes once this process has quit."""
+
+
+def current_executable(platform: str | None = None) -> Path | None:
+    """The file this process was started from, as the operating system knows it.
+
+    Not ``sys.executable``: Briefcase's launchers set that to ``""``, or to a
+    ``pythonw.exe`` beside the app, so it can't say which copy is running.
+    Windows and macOS are asked directly; argv[0] is the fallback.
+    """
+    platform = platform or sys.platform
+    found: str | None = None
+    try:
+        import ctypes
+
+        if platform == "win32":
+            buffer = ctypes.create_unicode_buffer(32768)
+            if ctypes.windll.kernel32.GetModuleFileNameW(None, buffer, len(buffer)):
+                found = buffer.value
+        elif platform == "darwin":
+            size = ctypes.c_uint32(4096)
+            buffer = ctypes.create_string_buffer(size.value)
+            libc = ctypes.CDLL(None)
+            if libc._NSGetExecutablePath(buffer, ctypes.byref(size)) == 0:
+                found = buffer.value.decode("utf-8", "surrogateescape")
+    except (OSError, AttributeError, ValueError):
+        found = None
+    if not found:
+        argv0 = (getattr(sys, "orig_argv", None) or sys.argv or [""])[0]
+        found = argv0 or sys.executable or None
+    if not found:
+        return None
+    try:
+        return Path(found).resolve()
+    except OSError:
+        return Path(os.path.abspath(found))
+
+
+def where_main(argv: list[str]) -> int:
+    """``benchhud update where [--to FILE]``: which copy is running, and can it replace itself.
+
+    JSON on stdout, or into FILE: the Windows app has no console to print to.
+    CI runs it inside the packaged apps, where the answer can differ from a dev run.
+    """
+    installer = platform_installer()
+    install = None
+    if installer is not None:
+        install = getattr(installer, "bundle", None) or getattr(installer, "exe", None)
+    answer = {
+        "executable": str(current_executable() or ""),
+        "installer": type(installer).__name__ if installer is not None else None,
+        "install": str(install) if install is not None else None,
+        "refusal": installer.refusal() if installer is not None else "no installer here",
+    }
+    text = json.dumps(answer, indent=2)
+    if len(argv) == 2 and argv[0] == "--to":
+        Path(argv[1]).write_text(text + "\n", encoding="utf-8")
+    elif argv:
+        print("usage: benchhud update where [--to FILE]", file=sys.stderr)
+        return 2
+    else:
+        print(text)
+    return 0
 
 
 def platform_installer(platform: str | None = None) -> Installer | None:
