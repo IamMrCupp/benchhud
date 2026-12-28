@@ -37,8 +37,9 @@ Pure functions, no Qt, no I/O.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from bisect import bisect_left
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from enum import Enum
 
 from benchhud.chips.model import Chip, Marking
@@ -138,3 +139,75 @@ def match_markings(chips: Iterable[Chip], typed: str | None) -> list[MarkingMatc
         if best is not None:
             found.append(best)
     return sorted(found, key=lambda m: m.sort_key)
+
+
+@dataclass(frozen=True)
+class MarkingIndex:
+    """A source's chips, indexed by folded marking code, for a fast lookup (#616).
+
+    A typed mark can only match a code that starts with it or that it starts
+    with — folded, that's still true, since folding goes character by
+    character. So the index keeps every folded code sorted: the codes that
+    start with the typed text are one run of that list, and the codes it starts
+    with are its prefixes, looked up one by one. Only those chips are scored,
+    by :func:`match_markings` itself, so the answer is the same list in the
+    same order as scoring every chip.
+
+    ``chips`` is taken in order and, like :func:`match_markings`, keeps only
+    the first chip for each part number and none without one.
+    """
+
+    chips: tuple[Chip, ...] = ()
+    #: Every folded code, sorted.
+    codes: tuple[str, ...] = ()
+    #: Positions in ``chips`` that carry each folded code.
+    holders: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+
+    @classmethod
+    def build(cls, chips: Iterable[Chip]) -> MarkingIndex:
+        kept: list[Chip] = []
+        seen: set[str] = set()
+        holders: dict[str, list[int]] = {}
+        for chip in chips:
+            if not chip.key or chip.key in seen:
+                continue
+            seen.add(chip.key)
+            at = len(kept)
+            kept.append(chip)
+            for marking in chip.markings:
+                code = _folded(marking.code)
+                if code:
+                    held = holders.setdefault(code, [])
+                    if not held or held[-1] != at:
+                        held.append(at)
+        return cls(
+            chips=tuple(kept),
+            codes=tuple(sorted(holders)),
+            holders={code: tuple(at) for code, at in holders.items()},
+        )
+
+    def candidates(self, typed: str | None) -> list[Chip]:
+        """The chips with a code ``typed`` could match, in the order given."""
+        wanted = _folded(typed)
+        if not wanted:
+            return []
+        found: set[int] = set()
+        # Codes the typed text starts with: a whole mark, code then date code.
+        # The whole text itself is the first code of the run below.
+        for end in range(1, len(wanted)):
+            found.update(self.holders.get(wanted[:end], ()))
+        # Codes that start with the typed text: still typing. One sorted run.
+        codes = self.codes
+        for at in range(bisect_left(codes, wanted), len(codes)):
+            if not codes[at].startswith(wanted):
+                break
+            found.update(self.holders[codes[at]])
+        return [self.chips[at] for at in sorted(found)]
+
+    def match(self, typed: str | None) -> list[MarkingMatch]:
+        """What :func:`match_markings` gives for these chips, scoring only candidates."""
+        return match_markings(self.candidates(typed), typed)
+
+
+def _folded(text: str | None) -> str:
+    return normalise_mark(text).casefold()
