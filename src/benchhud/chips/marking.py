@@ -96,8 +96,9 @@ def _grade(code: str | None, typed: str | None) -> tuple[int, MatchKind, bool] |
     if not c or not t:
         return None
     # As typed first, then folded. Lengths are taken after folding, which can
-    # change them ("ß" folds to "ss").
-    for exact_case, a, b in ((True, c, t), (False, c.casefold(), t.casefold())):
+    # change them ("ß" folds to "ss"). Only ever a prefix match, one way or the
+    # other, on _folded text: MarkingIndex.candidates relies on both.
+    for exact_case, a, b in ((True, c, t), (False, _folded(code), _folded(typed))):
         if b.startswith(a):  # typed "X1=6A", code "X1="
             kind = MatchKind.EXACT if len(a) == len(b) else MatchKind.WHOLE_MARK
             return _FULL + 2 * min(len(a), _CAP) + exact_case, kind, exact_case
@@ -169,6 +170,8 @@ class MarkingIndex:
         seen: set[str] = set()
         holders: dict[str, list[int]] = {}
         for chip in chips:
+            # The same rule as match_markings, so the index stands on its own,
+            # whoever hands it chips; a directory source has already applied it.
             if not chip.key or chip.key in seen:
                 continue
             seen.add(chip.key)

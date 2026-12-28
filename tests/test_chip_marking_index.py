@@ -11,8 +11,9 @@ from benchhud.chips.marking import MarkingIndex, match_markings
 from benchhud.chips.model import Chip, Marking
 
 # Small alphabets so random codes and queries overlap a lot: prefixes both
-# ways, case differences, whitespace runs, and "ß" that folds to two letters.
-_LETTERS = "aAbBsSß= 1"
+# ways, case differences, whitespace runs (NBSP too), letters that fold to two
+# ("ß", "ﬁ", "İ"), the sigmas, and a lone combining accent.
+_LETTERS = "aAbBsSß= 1fFiIﬁİ\u0131\u03a3\u03c3\u03c2\u0301\u00a0"
 
 
 def _random_chips(rng: random.Random, count: int) -> list[Chip]:
