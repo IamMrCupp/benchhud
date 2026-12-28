@@ -138,7 +138,15 @@ def test_the_helper_always_cleans_up_and_brings_benchhud_back() -> None:
     body, cleanup = script.split("} finally {")
     assert "exit" not in body.split("try {", 1)[1]  # nothing skips the finally
     assert "Remove-Item -LiteralPath $Msi" in cleanup
-    assert "Start-Process -FilePath $Exe" in cleanup
+    assert cleanup.index("Start-Process -FilePath $Exe") < cleanup.index("Tell $message")
+    tell = script[script.index("function Tell") : script.index("function Install")]
+    assert "try {" in tell and "catch" in tell  # a box that fails can't end the script
+
+
+def test_the_helper_only_waits_on_benchhud_itself() -> None:
+    script = HELPER_PS1
+    wait = script[script.index("Get-Process -Id $BenchhudPid") : script.index("WaitForExit(")]
+    assert "$p.Path" in wait and "$Exe" in wait and "$p = $null" in wait
 
 
 def test_a_restart_pending_install_isnt_relaunched() -> None:

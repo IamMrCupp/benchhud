@@ -184,7 +184,13 @@ def test_a_per_user_install_can_replace_itself(installed) -> None:
 
 def test_the_helper_waits_for_benchhud_to_quit(installed, tmp_path) -> None:
     exe, previous, _ = installed
-    benchhud = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    # The installed benchhud itself: the helper only waits on a process running $Exe.
+    config = tmp_path / "benchhud.toml"
+    config.write_text('[panels.scope]\nenabled = false\ndevice = ""\n')
+    env = dict(os.environ, BENCHHUD_CONFIG=str(config), QT_QPA_PLATFORM="offscreen")
+    benchhud = subprocess.Popen([str(exe)], env=env)
+    time.sleep(10)
+    assert benchhud.poll() is None, "the installed benchhud didn't stay up"
     prepared = update_windows.PreparedMsi(previous, tmp_path / "missing.msi", exe, "0" * 64)
     helper = update_windows.launch_helper(
         prepared, benchhud.pid, cache=tmp_path / "cache", interactive=False
@@ -194,7 +200,8 @@ def test_the_helper_waits_for_benchhud_to_quit(installed, tmp_path) -> None:
         assert helper.poll() is None, (tmp_path / "cache" / "update.log").read_text()
         assert _code_version(exe) == previous
     finally:
-        benchhud.kill()
+        # The whole tree, so nothing is left running from the install folder.
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(benchhud.pid)], check=False)
         benchhud.wait()
     code = helper.wait(timeout=300)
     assert code not in (0, 3010)  # msiexec had no .msi to run once it stopped waiting

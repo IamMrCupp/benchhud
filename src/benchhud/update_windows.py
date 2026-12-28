@@ -60,9 +60,14 @@ $message = $null
 
 function Tell([string]$text) {
     Write-Output $text
-    if ($Interactive -eq 1) {
+    if ($Interactive -ne 1) { return }
+    try {
+        # On top of the desktop: benchhud has gone, so nothing else owns the box.
         Add-Type -AssemblyName PresentationFramework
-        [void][System.Windows.MessageBox]::Show($text, 'benchhud update')
+        [void][System.Windows.MessageBox]::Show($text, 'benchhud update', 'OK', 'Information',
+            'OK', 'DefaultDesktopOnly')
+    } catch {
+        Write-Output "couldn't show that: $($_.Exception.Message)"
     }
 }
 
@@ -79,6 +84,12 @@ try {
     Write-Output "update helper: waiting for benchhud ($BenchhudPid) to quit"
     # One handle, taken now: a reused process id can't fool WaitForExit.
     $p = Get-Process -Id $BenchhudPid -ErrorAction SilentlyContinue
+    if ($p) {
+        # Already gone and the id handed to something else: don't wait on that.
+        $path = $null
+        try { $path = $p.Path } catch { }
+        if (-not $path -or -not [string]::Equals($path, $Exe, 'OrdinalIgnoreCase')) { $p = $null }
+    }
     $quit = (-not $p) -or $p.WaitForExit(600000)
     # Anything else still running from the install would leave files in use.
     $folder = (Split-Path -Parent $Exe) + '\'
@@ -116,8 +127,10 @@ try {
     $message = "benchhud wasn't updated: $($_.Exception.Message)"
 } finally {
     Remove-Item -LiteralPath $Msi -Force -ErrorAction SilentlyContinue
-    if ($message) { Tell $message }
+    # benchhud first, then the message: a message that can't be shown mustn't
+    # leave nobody running.
     if ($relaunch -and (Test-Path -LiteralPath $Exe)) { Start-Process -FilePath $Exe }
+    if ($message) { Tell $message }
 }
 exit $code
 """
