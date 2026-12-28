@@ -201,15 +201,19 @@ def test_a_steady_voltage_power_line_doesnt_hide_current(qtbot):
     part = GraphPart(lines=((), flat, flat), reference=(), legend=("", "", ""), waiting=False)
     pixels = _pixels(render_instrument(None, part, look="graphite", scale=2.0))
 
-    def count(hex_colour: str) -> int:
+    def distance(hex_colour: str) -> np.ndarray:
         r, g, b = (int(hex_colour[i : i + 2], 16) for i in (1, 3, 5))
-        diff = np.abs(pixels[:, :, :3].astype(int) - np.array([b, g, r])).max(axis=2)
-        return int((diff <= 40).sum())
+        return np.abs(pixels[:, :, :3].astype(int) - np.array([b, g, r])).max(axis=2)
 
+    to_current, to_power = distance(palette().current), distance(palette().power)
+    # A pixel counts for the colour it's nearest, if it's anywhere near one:
+    # the glow tints the gaps a little, so a tight match would be fragile.
+    current = int(((to_current < to_power) & (to_current <= 48)).sum())
+    power = int(((to_power < to_current) & (to_power <= 48)).sum())
     # Hundreds of current pixels in the gaps; a solid glow or round caps
     # over the gaps leave a handful at most.
-    assert count(palette().current) > 200
-    assert count(palette().power) > 200
+    assert current > 200
+    assert power > 200
 
 
 def test_the_meter_overlay_alone_wears_its_theme(qtbot):

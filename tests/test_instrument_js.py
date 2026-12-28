@@ -125,6 +125,11 @@ def test_series_coloured_lines_dash_only_power_and_glow_with_the_theme(run) -> N
     assert all(line["blur"] == pytest.approx(6 * THEMES["graphite"].glow) for line in lines)
 
 
+def test_a_colour_themes_legend_marks_only_power_as_dashed(run) -> None:
+    legend = run(legend={"data": _graph("graphite"), "labelsOnly": False})["legend"]
+    assert [entry["dashed"] for entry in legend] == [False, False, True]
+
+
 def test_classic_draws_without_glow(run) -> None:
     lines = run(graph=_graph("classic"))["strokes"][-3:]
     assert all(line["blur"] == 0 for line in lines)
