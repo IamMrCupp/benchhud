@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from benchhud import update_windows
 from benchhud.update_install import InstallError
 from benchhud.update_windows import (
     HELPER_PS1,
@@ -114,21 +115,36 @@ def test_an_install_for_all_users_doesnt_download(tmp_path) -> None:
 def test_the_helper_gets_its_paths_as_parameters(tmp_path) -> None:
     odd = tmp_path / "it's $(here); `x`"
     command = helper_command(
-        odd / "h.ps1", 42, odd / "b.msi", odd / "benchhud.exe", odd / "m.log", relaunch=False
+        odd / "h.ps1", 42, odd / "b.msi", odd / "benchhud.exe", odd / "m.log", interactive=False
     )
     assert command[1:7] == ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                             "-File", str(odd / "h.ps1")]  # fmt: skip
     assert command[7:] == ["-BenchhudPid", "42", "-Msi", str(odd / "b.msi"),
                            "-Exe", str(odd / "benchhud.exe"), "-MsiLog", str(odd / "m.log"),
-                           "-Relaunch", "0"]  # fmt: skip
+                           "-Interactive", "0"]  # fmt: skip
 
 
 def test_the_helper_installs_for_this_user_and_waits_first() -> None:
     script = HELPER_PS1
     assert "ALLUSERS=2" in script and "MSIINSTALLPERUSER=1" in script
-    assert script.index("Get-Process -Id $BenchhudPid") < script.index("msiexec.exe")
+    assert script.index("WaitForExit(") < script.index("$code = Install")
+    assert script.index("Win32_Process") < script.index("$code = Install")
     assert "/norestart" in script
-    assert "-LiteralPath $Msi" in script  # the download goes either way
+    assert "'/qb!'" in script and "'/qn'" in script  # no UI to wait on when not interactive
+
+
+def test_the_helper_always_cleans_up_and_brings_benchhud_back() -> None:
+    script = HELPER_PS1
+    body, cleanup = script.split("} finally {")
+    assert "exit" not in body.split("try {", 1)[1]  # nothing skips the finally
+    assert "Remove-Item -LiteralPath $Msi" in cleanup
+    assert "Start-Process -FilePath $Exe" in cleanup
+
+
+def test_a_restart_pending_install_isnt_relaunched() -> None:
+    script = HELPER_PS1
+    pending = script[script.index("($code -eq 3010)") :]
+    assert pending.index("$relaunch = $false") < pending.index("} else {")
 
 
 def test_launch_writes_the_script_and_starts_it_detached(tmp_path) -> None:
@@ -146,7 +162,26 @@ def test_launch_writes_the_script_and_starts_it_detached(tmp_path) -> None:
     assert started["command"][6] == str(script)
     assert started["command"][8] == "1234"
     assert started["command"][10] == str(prepared.msi)
+    assert started["command"][-2:] == ["-Interactive", "1"]
+    assert started["cwd"] == str(tmp_path / "cache")  # not the folder being replaced
     assert (tmp_path / "cache" / "update.log").exists()
+
+
+def test_a_discard_that_cant_delete_doesnt_raise(tmp_path, monkeypatch) -> None:
+    prepared = _installer(tmp_path).prepare("0.42.0")
+
+    def held(*args, **kwargs):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "unlink", held)
+    prepared.discard()  # antivirus holding it mustn't take the quit down
+
+
+def test_the_running_exe_is_asked_of_the_os_not_sys_executable(tmp_path, monkeypatch) -> None:
+    exe = _install(tmp_path)
+    monkeypatch.setattr(update_windows, "current_executable", lambda: exe)
+    monkeypatch.setattr("sys.executable", "")  # what Briefcase's launcher leaves
+    assert running_exe() == exe
 
 
 def test_an_installer_changed_after_its_check_isnt_run(tmp_path) -> None:

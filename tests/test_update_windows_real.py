@@ -187,7 +187,7 @@ def test_the_helper_waits_for_benchhud_to_quit(installed, tmp_path) -> None:
     benchhud = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     prepared = update_windows.PreparedMsi(previous, tmp_path / "missing.msi", exe, "0" * 64)
     helper = update_windows.launch_helper(
-        prepared, benchhud.pid, cache=tmp_path / "cache", relaunch=False
+        prepared, benchhud.pid, cache=tmp_path / "cache", interactive=False
     )
     try:
         time.sleep(4)
@@ -212,7 +212,8 @@ def test_the_latest_release_replaces_the_previous_one(installed, tmp_path) -> No
     assert _code_version(exe) == previous  # nothing replaced yet
 
     # benchhud has already quit by the time the helper runs: give it a pid that's gone.
-    helper = update_windows.launch_helper(prepared, _gone_pid(), cache=cache, relaunch=False)
+    # Through the installer, as the app does it, so the hash is checked again first.
+    helper = installer.launch(prepared, _gone_pid(), interactive=False)
     code = helper.wait(timeout=900)
     log = (cache / "update.log").read_text()
     assert code in (0, 3010), log + _tail(cache / "msiexec.log")

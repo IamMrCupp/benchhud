@@ -259,9 +259,9 @@ signed with the same Developer ID as the running one and notarized by Apple,
 then asks again before quitting and swapping it in. The camera grant carries
 over. On Windows a per-user install gets the same button: it downloads the
 release's `.msi`, checks it against GitHub's sha256 (the `.msi` isn't
-Authenticode signed yet), and runs it for this user only once benchhud has quit
-— no administrator prompt. An install for all users is pointed at the `.msi`
-instead. Either way it won't start while OBS is streaming or recording, or with
+Authenticode signed yet), and runs it for this user only once benchhud has
+quit, then opens the new version. An install for all users is pointed at the
+`.msi` instead. Either way it won't start while OBS is streaming or recording, or with
 the supply output on — quitting drops the rail.
 
 **From source (any OS).** `uv run benchhud`; see *Development* below.

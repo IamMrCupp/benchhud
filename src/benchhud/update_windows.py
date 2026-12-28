@@ -18,6 +18,7 @@ per-user copy beside it, so that one is pointed at the ``.msi`` instead.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -27,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from benchhud.update_install import InstallError, download, release_asset
+from benchhud.update_install import InstallError, current_executable, download, release_asset
 
 log = logging.getLogger(__name__)
 
@@ -41,38 +42,83 @@ CACHE = _local_app_data() / "benchhud" / "updates"
 
 #: Runs after benchhud has quit. Everything it needs comes in as parameters,
 #: never pasted into the script. Exit codes: 0 done, 3 benchhud didn't quit,
-#: otherwise msiexec's own (3010 = done, a reboot is wanted).
+#: 4 something else still runs from the install, otherwise msiexec's own.
+#: ``-Interactive 0`` (CI) runs msiexec with no UI, never relaunches and never
+#: shows a message box, so nothing can sit waiting for a click.
 HELPER_PS1 = r"""
 param(
     [Parameter(Mandatory)][int]$BenchhudPid,
     [Parameter(Mandatory)][string]$Msi,
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$MsiLog,
-    [int]$Relaunch = 1
+    [int]$Interactive = 1
 )
 $ErrorActionPreference = 'Stop'
-Write-Output "update helper: waiting for benchhud ($BenchhudPid) to quit"
-$deadline = (Get-Date).AddMinutes(10)
-while (Get-Process -Id $BenchhudPid -ErrorAction SilentlyContinue) {
-    if ((Get-Date) -gt $deadline) {
-        Write-Output "benchhud ($BenchhudPid) didn't quit within 10 minutes; nothing installed"
-        Remove-Item -LiteralPath $Msi -Force -ErrorAction SilentlyContinue
-        exit 3
+$code = 1
+$relaunch = $Interactive -eq 1
+$message = $null
+
+function Tell([string]$text) {
+    Write-Output $text
+    if ($Interactive -eq 1) {
+        Add-Type -AssemblyName PresentationFramework
+        [void][System.Windows.MessageBox]::Show($text, 'benchhud update')
     }
-    Start-Sleep -Milliseconds 500
 }
-$arguments = @('/i', "`"$Msi`"", '/qb!', 'ALLUSERS=2', 'MSIINSTALLPERUSER=1', '/norestart',
-               '/l*v', "`"$MsiLog`"")
-$p = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $arguments `
-    -Wait -PassThru
-$code = $p.ExitCode
-Remove-Item -LiteralPath $Msi -Force -ErrorAction SilentlyContinue
-if ($code -eq 0 -or $code -eq 3010) {
-    Write-Output "installed (msiexec $code)"
-} else {
-    Write-Output "msiexec exited with $code; see $MsiLog"
+
+function Install {
+    $ui = if ($Interactive -eq 1) { '/qb!' } else { '/qn' }
+    $arguments = @('/i', "`"$Msi`"", $ui, 'ALLUSERS=2', 'MSIINSTALLPERUSER=1',
+                   '/norestart', '/l*v', "`"$MsiLog`"")
+    $run = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" `
+        -ArgumentList $arguments -Wait -PassThru
+    return $run.ExitCode
 }
-if ($Relaunch -eq 1 -and (Test-Path -LiteralPath $Exe)) { Start-Process -FilePath $Exe }
+
+try {
+    Write-Output "update helper: waiting for benchhud ($BenchhudPid) to quit"
+    # One handle, taken now: a reused process id can't fool WaitForExit.
+    $p = Get-Process -Id $BenchhudPid -ErrorAction SilentlyContinue
+    $quit = (-not $p) -or $p.WaitForExit(600000)
+    # Anything else still running from the install would leave files in use.
+    $folder = (Split-Path -Parent $Exe) + '\'
+    $deadline = (Get-Date).AddMinutes(2)
+    $busy = $quit
+    while ($busy) {
+        $running = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and
+            $_.ExecutablePath.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) })
+        $busy = $running.Count -gt 0
+        if ($busy -and (Get-Date) -gt $deadline) { break }
+        if ($busy) { Start-Sleep -Milliseconds 500 }
+    }
+    if (-not $quit) {
+        $code = 3
+        $relaunch = $false  # it's still running
+        Write-Output "benchhud ($BenchhudPid) didn't quit within 10 minutes; nothing installed"
+    } elseif ($busy) {
+        $code = 4
+        $message = "benchhud wasn't updated: something is still running from $folder"
+    } else {
+        $code = Install
+        if ($code -eq 0) {
+            Write-Output "installed (msiexec 0)"
+        } elseif ($code -eq 3010) {
+            # Some files only change at the next restart: don't start a mix of old and new.
+            $relaunch = $false
+            $message = ("benchhud is updated, but Windows needs a restart to finish. " +
+                        "Restart, then open benchhud.")
+        } else {
+            $message = ("benchhud wasn't updated (the installer stopped with $code). " +
+                        "The old version is still installed. Details: $MsiLog")
+        }
+    }
+} catch {
+    $message = "benchhud wasn't updated: $($_.Exception.Message)"
+} finally {
+    Remove-Item -LiteralPath $Msi -Force -ErrorAction SilentlyContinue
+    if ($message) { Tell $message }
+    if ($relaunch -and (Test-Path -LiteralPath $Exe)) { Start-Process -FilePath $Exe }
+}
 exit $code
 """
 
@@ -92,7 +138,9 @@ def running_exe(executable: str | None = None) -> Path | None:
     ``app\\benchhud``; the interpreter may report itself as the exe or as a file
     beside it.
     """
-    path = Path(executable or sys.executable)
+    path = Path(executable) if executable else current_executable()
+    if path is None:
+        return None
     for folder in (path.parent, *list(path.parents)[1:3]):
         exe = folder / "benchhud.exe"
         if exe.is_file() and (folder / "app" / "benchhud").is_dir():
@@ -114,8 +162,8 @@ def refusal(exe: Path | None, *, root: Path | None = None) -> str | None:
         exe.resolve().relative_to(root.resolve())
     except ValueError:
         return (
-            "This benchhud is installed for all users, and replacing it needs an "
-            "administrator. Run the .msi from the release page."
+            "This benchhud isn't a per-user install from the .msi (it may be installed for "
+            "all users, which needs an administrator). Run the .msi from the release page."
         )
     return None
 
@@ -131,11 +179,12 @@ class PreparedMsi:
     checks: list[str] = field(default_factory=list)
 
     def discard(self) -> None:
-        self.msi.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # antivirus may still hold it
+            self.msi.unlink(missing_ok=True)
 
 
 def helper_command(
-    script: Path, pid: int, msi: Path, exe: Path, msi_log: Path, *, relaunch: bool = True
+    script: Path, pid: int, msi: Path, exe: Path, msi_log: Path, *, interactive: bool = True
 ) -> list[str]:
     """The helper's command line: paths go in as named parameters."""
     powershell = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / (
@@ -157,8 +206,8 @@ def helper_command(
         str(exe),
         "-MsiLog",
         str(msi_log),
-        "-Relaunch",
-        "1" if relaunch else "0",
+        "-Interactive",
+        "1" if interactive else "0",
     ]
 
 
@@ -167,7 +216,7 @@ def launch_helper(
     pid: int,
     *,
     cache: Path = CACHE,
-    relaunch: bool = True,
+    interactive: bool = True,
     popen: Callable[..., object] = subprocess.Popen,
 ) -> object:
     """Write the helper script and start it detached, so it outlives benchhud."""
@@ -175,22 +224,28 @@ def launch_helper(
     script = cache / "install-update.ps1"
     script.write_text(HELPER_PS1, encoding="utf-8")
     command = helper_command(
-        script, pid, prepared.msi, prepared.exe, cache / "msiexec.log", relaunch=relaunch
+        script, pid, prepared.msi, prepared.exe, cache / "msiexec.log", interactive=interactive
     )
-    flags = 0
-    if sys.platform == "win32":
+    with (cache / "update.log").open("w") as out:
+        options = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": out,
+            "stderr": subprocess.STDOUT,
+            "cwd": str(cache),  # not the install folder it's about to replace
+            "close_fds": True,
+        }
+        if sys.platform != "win32":
+            return popen(command, **options)
         # A hidden console of its own, not DETACHED_PROCESS: powershell.exe with
         # no console at all exits 0 without running the script (seen in CI).
         flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-    with (cache / "update.log").open("a") as out:
-        return popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=subprocess.STDOUT,
-            creationflags=flags,
-            close_fds=True,
-        )
+        try:
+            # Out of benchhud's job object, if a launcher put it in one that's
+            # killed when benchhud exits.
+            return popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB,
+                         **options)  # fmt: skip
+        except OSError:
+            return popen(command, creationflags=flags, **options)
 
 
 class WindowsInstaller:
@@ -238,14 +293,15 @@ class WindowsInstaller:
             asset, self._cache, progress=progress, cancelled=cancelled, opener=self._opener
         )
         checks = [
-            "matches GitHub's sha256",
-            "installs for this user only, no administrator needed",
-            f"version {version}",
+            f"the .msi from the {version} release, matching GitHub's sha256",
+            "installs for this user only",
         ]
         log.info("update %s downloaded to %s", version, msi)
         return PreparedMsi(version, msi, self.exe, asset.sha256, checks)
 
-    def launch(self, prepared: PreparedMsi, pid: int | None = None) -> None:
+    def launch(
+        self, prepared: PreparedMsi, pid: int | None = None, *, interactive: bool = True
+    ) -> object:
         """Start the helper; the install runs once this process has exited."""
         if not prepared.msi.is_file():
             raise InstallError("the checked installer isn't where it was left; nothing installed")
@@ -253,4 +309,7 @@ class WindowsInstaller:
         if _sha256(prepared.msi) != prepared.sha256:
             prepared.discard()
             raise InstallError("the installer changed since it was checked; nothing installed")
-        launch_helper(prepared, pid or os.getpid(), cache=self._cache, popen=self._popen)
+        return launch_helper(
+            prepared, pid or os.getpid(), cache=self._cache, interactive=interactive,
+            popen=self._popen,
+        )  # fmt: skip
