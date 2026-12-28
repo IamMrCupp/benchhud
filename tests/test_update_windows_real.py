@@ -57,25 +57,64 @@ def _releases() -> list[tuple[str, dict]]:
     return sorted(found, key=lambda r: version_key(r[0]), reverse=True)
 
 
-def _installed_versions(hive) -> list[str]:
-    """DisplayVersion of every benchhud in a hive's Add/Remove Programs list."""
+#: Windows Installer's install contexts (MSIINSTALLCONTEXT).
+PER_USER, FOR_ALL_USERS = 2, 4
+
+_PRODUCTS_PS1 = r"""
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$products = $installer.GetType().InvokeMember(
+    'ProductsEx', 'GetProperty', $null, $installer, @('', '', 7))
+foreach ($p in $products) {
+    $name = $p.GetType().InvokeMember('InstallProperty', 'GetProperty', $null, $p, @('ProductName'))
+    if ($name -eq 'benchhud') {
+        $ver = $p.GetType().InvokeMember(
+            'InstallProperty', 'GetProperty', $null, $p, @('VersionString'))
+        $ctx = $p.GetType().InvokeMember('Context', 'GetProperty', $null, $p, $null)
+        Write-Output "$ctx $ver"
+    }
+}
+"""
+
+
+def _installed() -> list[tuple[int, str]]:
+    """Every benchhud Windows Installer knows: (install context, version)."""
+    done = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _PRODUCTS_PS1],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    found = []
+    for line in done.stdout.split("\n"):
+        if line.strip():
+            context, version = line.split()
+            found.append((int(context), version))
+    print("Windows Installer lists:", found, "| uninstall keys:", _uninstall_entries())
+    return sorted(found)
+
+
+def _uninstall_entries() -> list[str]:
+    """Add/Remove Programs entries naming benchhud, every hive and view (for the log)."""
     import winreg
 
-    versions = []
-    try:
-        root = winreg.OpenKey(hive, UNINSTALL)
-    except OSError:
-        return versions
-    with root:
-        for i in range(winreg.QueryInfoKey(root)[0]):
-            with winreg.OpenKey(root, winreg.EnumKey(root, i)) as key:
-                try:
-                    name = winreg.QueryValueEx(key, "DisplayName")[0]
-                except OSError:
-                    continue
-                if str(name).lower() == "benchhud":
-                    versions.append(str(winreg.QueryValueEx(key, "DisplayVersion")[0]))
-    return versions
+    seen = []
+    for hive, label in ((winreg.HKEY_CURRENT_USER, "HKCU"), (winreg.HKEY_LOCAL_MACHINE, "HKLM")):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                root = winreg.OpenKey(hive, UNINSTALL, 0, winreg.KEY_READ | view)
+            except OSError:
+                continue
+            with root:
+                for i in range(winreg.QueryInfoKey(root)[0]):
+                    with winreg.OpenKey(root, winreg.EnumKey(root, i)) as key:
+                        try:
+                            name = str(winreg.QueryValueEx(key, "DisplayName")[0])
+                        except OSError:
+                            continue
+                        if "benchhud" in name.lower():
+                            seen.append(f"{label}:{name}")
+    return seen
 
 
 def _code_version(exe: Path) -> str:
@@ -106,8 +145,6 @@ def _gone_pid() -> int:
 @pytest.fixture(scope="module")
 def installed(tmp_path_factory) -> tuple[Path, str, str]:
     """The previous release installed for this user: (benchhud.exe, its version, latest)."""
-    import winreg
-
     releases = _releases()
     assert len(releases) >= 2, "need two releases with a .msi"
     (latest, _), (previous, release) = releases[0], releases[1]
@@ -136,7 +173,7 @@ def installed(tmp_path_factory) -> tuple[Path, str, str]:
     exe = found[0]
     assert update_windows.running_exe(str(exe)) == exe
     assert _code_version(exe) == previous
-    assert _installed_versions(winreg.HKEY_CURRENT_USER) == [previous]
+    assert _installed() == [(PER_USER, previous)]
     return exe, previous, latest
 
 
@@ -166,10 +203,7 @@ def test_the_helper_waits_for_benchhud_to_quit(installed, tmp_path) -> None:
 
 
 def test_the_latest_release_replaces_the_previous_one(installed, tmp_path) -> None:
-    import winreg
-
     exe, previous, latest = installed
-    machine_before = _installed_versions(winreg.HKEY_LOCAL_MACHINE)
     cache = tmp_path / "cache"
     installer = WindowsInstaller(exe, cache=cache, get_json=_get_json)
     prepared = installer.prepare(latest)
@@ -183,8 +217,7 @@ def test_the_latest_release_replaces_the_previous_one(installed, tmp_path) -> No
     assert code in (0, 3010), log + _tail(cache / "msiexec.log")
 
     assert _code_version(exe) == latest
-    assert _installed_versions(winreg.HKEY_CURRENT_USER) == [latest]  # the old one went
-    assert _installed_versions(winreg.HKEY_LOCAL_MACHINE) == machine_before  # still per-user
+    assert _installed() == [(PER_USER, latest)]  # the old one went, and it's still per user
     assert not prepared.msi.exists()
 
 
