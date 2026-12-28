@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.3](https://github.com/IamMrCupp/benchhud/compare/v0.41.2...v0.41.3) (2026-12-28)
+
+
+### Performance
+
+* **chips:** index a directory source's marking codes so a mark lookup scores only candidates ([80c9274](https://github.com/IamMrCupp/benchhud/commit/80c9274232530a82a518c389775faf4ad71fdb12))
+
 ## [0.41.2](https://github.com/IamMrCupp/benchhud/compare/v0.41.1...v0.41.2) (2026-12-28)
 
 
