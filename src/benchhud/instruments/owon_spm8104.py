@@ -227,6 +227,17 @@ class OwonSpm8104:
         self.set_current_limit(amps)
         self._confirm_value("CURR?", amps, "A", "current limit")
 
+    def output_is_on(self) -> bool:
+        """Whether the PSU output is enabled (``OUTP?``). A read, so no control needed.
+
+        Asked before benchhud replaces itself (#224): quitting drops the rail.
+        Anything but a plain ON or OFF raises, so an odd answer can't read as off.
+        """
+        got = self._inst.query("OUTP?").strip().upper()
+        if got not in ("ON", "OFF"):
+            raise ValueError(f"the supply answered {got or 'nothing'} to OUTP?")
+        return got == "ON"
+
     def apply_output(self, on: bool) -> None:
         """Turn the output on or off and confirm it."""
         if on:

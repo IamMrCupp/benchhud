@@ -408,6 +408,20 @@ jobs:
           "$app" config set intake.base_url http://127.0.0.1:8401
           grep -q 'base_url = "http://127.0.0.1:8401"' "$BENCHHUD_CONFIG"
 
+      # The in-app update (#626) has to find the app it's running from. Briefcase's
+      # launcher leaves sys.executable empty, so ask the built app itself.
+      - name: The app finds itself for an in-app update
+        run: |
+          app=build/benchhud/macos/app/benchhud.app
+          where=$("$app/Contents/MacOS/benchhud" update where)
+          echo "$where"
+          python3 -c '
+          import json, sys
+          answer, app = json.loads(sys.argv[1]), sys.argv[2]
+          assert answer["install"] == app, (answer["install"], app)
+          assert answer["refusal"] is None, answer["refusal"]
+          ' "$where" "$(cd "$app" && pwd -P)"
+
       # The bundled Python has no CA certificates of its own, so HTTPS only
       # works through truststore and the Keychain (#560). Run the update
       # check's real lookup with the bundle's own interpreter and packages.
@@ -547,6 +561,68 @@ jobs:
             dist/*.dmg
           if-no-files-found: error
 
+  # The in-app update on macOS (#626) against real releases: the previous
+  # release's app in a temp folder stands in for the installed one, and the
+  # latest release's .dmg is downloaded, checked with the real codesign and
+  # spctl, swapped in and asked its version. Plus the refusals that matter: a
+  # tampered app, an ad-hoc signed one, a download that doesn't match GitHub's
+  # sha256. It tests this branch's code, not this branch's build, so a release
+  # doesn't run it.
+  macos-update:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Sync (frozen)
+        run: uv sync --frozen
+
+      # -rs lists every skip: a test that skipped here didn't run anywhere.
+      - name: Update from the previous release to the latest
+        env:
+          BENCHHUD_REQUIRE_MACOS_UPDATE: "1"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run pytest -v -rs tests/test_update_macos_real.py
+
+  # The in-app update on Windows (#627) against real releases: the previous
+  # release's .msi installed for this user only, then the latest one downloaded,
+  # checked against GitHub's sha256 and run by the app's PowerShell helper after
+  # a stand-in benchhud has quit. It has to end as the latest version, still per
+  # user. Like macos-update, it tests this branch's code, not its build.
+  windows-update:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Sync (frozen)
+        run: uv sync --frozen
+
+      # -rs lists every skip: a test that skipped here didn't run anywhere.
+      - name: Update from the previous release to the latest
+        env:
+          BENCHHUD_REQUIRE_WINDOWS_UPDATE: "1"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run pytest -v -rs -s tests/test_update_windows_real.py
+
   # Install it silently on a clean runner and check it starts, like deb-verify.
   msi-verify:
     needs: msi
@@ -583,6 +659,19 @@ jobs:
           Write-Host "installed at: $($exe.DirectoryName)"
           Get-ChildItem $exe.DirectoryName | Format-Table Name, Length
           "BENCHHUD_EXE=$($exe.FullName)" | Out-File -Append $env:GITHUB_ENV
+
+      # The in-app update (#627) has to find the install it's running from.
+      # The GUI stub has no console, so the answer goes to a file.
+      - name: The installed app finds itself for an in-app update
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'where.json'
+          $p = Start-Process $env:BENCHHUD_EXE -ArgumentList 'update', 'where', '--to', "`"$out`"" `
+            -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "update where exited with $($p.ExitCode)" }
+          $where = Get-Content $out -Raw | ConvertFrom-Json
+          $where | Format-List
+          if ($where.install -ne $env:BENCHHUD_EXE) { throw "found $($where.install), expected $env:BENCHHUD_EXE" }
+          if ($where.refusal) { throw "refused: $($where.refusal)" }
 
       - name: It reports a version
         run: |
