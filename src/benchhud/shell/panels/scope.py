@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from benchhud.shell.gpu_frame import GpuPicture, gpu_available
 from benchhud.shell.panel import Panel
 from benchhud.shell.qt_image import bgr_to_fitted_pixmap
 
@@ -21,8 +22,11 @@ class ScopePanel(Panel):
     panel_id = "scope"
     panel_title = "Scope"
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, gpu: bool | None = None) -> None:
         super().__init__(parent)
+        # Drawn on the GPU when OpenGL is there (#593); otherwise the QLabel.
+        self._gpu_wanted = gpu
+        self._gpu: GpuPicture | None = None
         self._view = QLabel("No signal")
         self._view.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._view.setMinimumSize(160, 120)
@@ -56,9 +60,26 @@ class ScopePanel(Panel):
         if self._last_frame is None or not self.isVisible():
             return
         view = self._view
+        if self._use_gpu():
+            self._gpu.show(self._last_frame)
+            return
         view.setPixmap(
             bgr_to_fitted_pixmap(self._last_frame, view.size(), view.devicePixelRatioF())
         )
+
+    @property
+    def draws_on_gpu(self) -> bool:
+        return self._gpu is not None
+
+    def _use_gpu(self) -> bool:
+        if self._gpu is None:
+            wanted = self._gpu_wanted if self._gpu_wanted is not None else gpu_available()
+            if not wanted:
+                return False
+            self._gpu = GpuPicture(self._view)
+        if self._view.text():
+            self._view.clear()  # "No signal" goes; around the picture is the label's background
+        return True
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

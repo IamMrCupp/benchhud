@@ -94,16 +94,16 @@ def test_demo_mode_fills_the_centre(window):
 
 def test_no_gpu_on_the_offscreen_platform() -> None:
     """Tests and CI keep the QLabel path: offscreen Qt has no OpenGL to draw with."""
-    from benchhud.shell import composite_view
+    from benchhud.shell import gpu_frame
 
-    assert composite_view._probe_gpu() is False
+    assert gpu_frame._probe_gpu() is False
 
 
 def test_the_environment_can_turn_the_gpu_view_off(monkeypatch) -> None:
-    from benchhud.shell import composite_view
+    from benchhud.shell import gpu_frame
 
-    monkeypatch.setenv(composite_view.GPU_ENV, "0")
-    assert composite_view._probe_gpu() is False
+    monkeypatch.setenv(gpu_frame.GPU_ENV, "0")
+    assert gpu_frame._probe_gpu() is False
 
 
 @pytest.fixture
@@ -121,7 +121,7 @@ def test_the_gpu_picture_is_fitted_and_centred(gpu_view):
     gpu_view.show_frame(np.zeros((540, 960, 3), dtype=np.uint8))
 
     assert gpu_view.draws_on_gpu
-    rect = gpu_view._gpu.geometry()
+    rect = gpu_view._gpu.rect
     assert (rect.width(), rect.height()) == (640, 360)
     assert (rect.x(), rect.y()) == (0, 60)
     assert gpu_view._label.text() == ""  # the placeholder went with the first frame
@@ -131,14 +131,14 @@ def test_the_gpu_picture_follows_a_resize(gpu_view):
     gpu_view.show_frame(np.zeros((540, 960, 3), dtype=np.uint8))
     gpu_view.resize(400, 400)
 
-    rect = gpu_view._gpu.geometry()
+    rect = gpu_view._gpu.rect
     assert (rect.width(), rect.height()) == (400, 225)
     assert rect.y() == (400 - 225) // 2
 
 
 def test_clicks_on_the_gpu_picture_map_to_frame_pixels(gpu_view):
     gpu_view.show_frame(np.zeros((720, 1280, 3), dtype=np.uint8))
-    rect = gpu_view._gpu.geometry()
+    rect = gpu_view._gpu.rect
 
     x, y = gpu_view.frame_point(QPointF(rect.x() + rect.width() / 2, rect.y() + rect.height() / 4))
 
@@ -158,7 +158,7 @@ def test_a_click_reaches_the_view_through_the_gpu_picture(gpu_view, qtbot):
 
 def test_a_big_frame_is_halved_before_the_gpu_shrinks_it() -> None:
     """Bilinear skips pixels past 2x; halving first keeps it an average."""
-    from benchhud.shell.composite_view import _shrunk_for
+    from benchhud.shell.gpu_frame import _shrunk_for
 
     frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
     assert _shrunk_for(frame, (400, 225)).shape[:2] == (270, 480)  # 1080 -> 540 -> 270
