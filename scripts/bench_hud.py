@@ -205,11 +205,19 @@ class ThermalCapture(_Paced):
 
 
 class _DevNull:
-    """A loopback node that takes the write and throws it away."""
+    """A loopback node that takes the write and throws it away.
 
-    def __init__(self, pixelformat: int) -> None:
+    It answers ``readers()`` the way v4l2loopback's reader count does, so a feed
+    nobody reads on the bench (``--unread``) is skipped here too (#558).
+    """
+
+    def __init__(self, pixelformat: int, readers: int) -> None:
         self.pixelformat = pixelformat
+        self._readers = readers
         self._fd = os.open(os.devnull, os.O_WRONLY)
+
+    def readers(self) -> int:
+        return self._readers
 
     def write(self, data) -> None:
         os.write(self._fd, data)
@@ -229,6 +237,12 @@ class CountingSink:
     @property
     def size(self) -> tuple[int, int]:
         return self._inner.size
+
+    def readers(self) -> int | None:
+        return self._inner.readers()
+
+    def hold(self) -> None:
+        self._inner.hold()
 
     def send(self, frame: np.ndarray) -> None:
         self._inner.send(frame)
@@ -698,6 +712,7 @@ def run(args: argparse.Namespace) -> dict:
     from benchhud.demo import DemoSignal
     from benchhud.jobs.store import JobStore
     from benchhud.output import v4l2
+    from benchhud.output.steady import SteadySink
     from benchhud.shell import main_window
     from benchhud.shell.main_window import MainWindow
 
@@ -741,6 +756,7 @@ def run(args: argparse.Namespace) -> dict:
     config.output.scope_device = "bench-scope" if args.feeds else ""
     config.output.thermal_device = "bench-thermal" if args.feeds and args.thermal else ""
     config.panels.scope.reduced_live = args.reduced_live
+    config.overlay.mode = args.overlay_mode
     config.telemetry_overlay.enabled = args.overlays
     config.graph_overlay.enabled = args.overlays
     config.shell.window_width, config.shell.window_height = args.window
@@ -752,12 +768,16 @@ def run(args: argparse.Namespace) -> dict:
     captures: dict[str, _Paced] = {}
     composite_format = v4l2.V4L2_PIX_FMT_RGB24 if args.rgb_node else v4l2.V4L2_PIX_FMT_BGR24
 
+    unread = set(args.unread)
+
     def sink_factory(device: str, width: int, height: int) -> CountingSink:
         pixelformat = composite_format if device == "bench-composite" else v4l2.V4L2_PIX_FMT_BGR24
+        readers = 0 if device.removeprefix("bench-") in unread else 1
         inner = v4l2.V4l2LoopbackSink(
-            device, width, height, device_factory=lambda d, w, h: _DevNull(pixelformat)
+            device, width, height, device_factory=lambda d, w, h: _DevNull(pixelformat, readers)
         )
-        sinks[device] = CountingSink(inner, clock)
+        # Written on a thread of its own, as open_output_sink does in the app (#566).
+        sinks[device] = CountingSink(SteadySink(inner, name=device), clock)
         return sinks[device]
 
     def scope_factory():
@@ -935,6 +955,8 @@ def run(args: argparse.Namespace) -> dict:
             "feeds": args.feeds,
             "thermal": args.thermal,
             "overlays": args.overlays,
+            "overlay_mode": args.overlay_mode,
+            "unread": sorted(unread),
             "rgb_node": args.rgb_node,
             "opencv_threads": opencv_threads,
             "window": list(args.window),
@@ -1006,6 +1028,8 @@ def format_result(result: dict) -> str:
         f"reduced_live {_on(config['reduced_live'])}, extra feeds {_on(config['feeds'])}, "
         f"overlays {_on(config['overlays'])}, "
         f"composite node {'RGB3' if config['rgb_node'] else 'BGR3'}",
+        f"        overlay mode {config.get('overlay_mode', '?')}, "
+        f"unread feeds: {', '.join(config.get('unread', [])) or 'none'}",
         f"window  {config['duration_s']:g} s measured after {config['warmup_s']:g} s warm-up",
         "",
         f"{'composite out':<26}{fps['composite']:>8.2f} fps",
@@ -1200,6 +1224,22 @@ def build_parser() -> argparse.ArgumentParser:
         action=flag,
         default=False,
         help="the meter and power-graph overlays, fed demo telemetry (off)",
+    )
+    parser.add_argument(
+        "--overlay-mode",
+        default="side-by-side",
+        choices=("blend", "outline", "tint", "marker", "side-by-side"),
+        help="overlay.mode (side-by-side, the bench's)",
+    )
+    parser.add_argument(
+        "--unread",
+        nargs="*",
+        default=["scope", "thermal"],
+        choices=("composite", "scope", "thermal"),
+        metavar="FEED",
+        help="feeds with no reader, which the HUD skips: composite, scope, thermal "
+        "(scope thermal: on the bench Castwright reads only the composite). "
+        "Give none for every feed read",
     )
     parser.add_argument(
         "--threads",

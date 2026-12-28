@@ -13,7 +13,10 @@ uv run scripts/bench_hud.py
 ```
 
 That's 3 s of warm-up and 20 s measured, at the bench's settings: 1280x720
-output capped at 15 fps, `reduced_live` on, thermal on, both extra feeds on.
+output capped at 15 fps, `reduced_live` on, thermal on, the overlay side by side,
+both extra feeds on and nobody reading them. On the bench Castwright reads only
+the composite (2026-12-28), and the HUD skips a feed nobody reads (#558), so a
+run that counts them as read measures work the bench doesn't do.
 
 The switches that matter on the bench:
 
@@ -25,6 +28,8 @@ The switches that matter on the bench:
 | `--feeds` / `--no-feeds` | `output.scope_device`, `output.thermal_device` | on |
 | `--thermal` / `--no-thermal` | `panels.thermal.enabled` | on |
 | `--overlays` / `--no-overlays` | `telemetry_overlay` and `graph_overlay`, fed demo telemetry | off |
+| `--overlay-mode side-by-side` | `overlay.mode` | side-by-side |
+| `--unread scope thermal` | feeds with no reader: `composite`, `scope`, `thermal`. `--unread` with none counts every feed as read | scope thermal |
 | `--threads 2` | `performance.opencv_threads`; 0 leaves OpenCV's one per core | the app's default, 2 |
 | `--rgb-node` | the composite node answers RGB3 (a node OBS already holds), so each frame is swapped | off |
 
@@ -77,8 +82,10 @@ code. Three ends are stand-ins:
   `CameraFrameSource` sits on top of it.
 - **Thermal.** Synthetic Y16 frames (192x256 at 25 fps, a hot spot walking
   around) under the real `Y16Camera`.
-- **Output.** The real `V4l2LoopbackSink`, writing to a device that throws the
-  bytes away. The kernel's copy into the loopback isn't in the numbers.
+- **Output.** The real `V4l2LoopbackSink` behind the real `SteadySink` writer
+  thread, as the app opens them, writing to a device that throws the bytes away
+  and reports the reader count `--unread` gives it. The kernel's copy into the
+  loopback isn't in the numbers.
 
 ### The clip
 

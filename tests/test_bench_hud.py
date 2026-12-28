@@ -52,7 +52,8 @@ def _run(bench_hud, *extra: str) -> dict:
 
 
 def test_a_short_run_reports_every_field(bench_hud, qapp) -> None:
-    result = _run(bench_hud, "--overlays")
+    # Every feed read, so every stage runs.
+    result = _run(bench_hud, "--overlays", "--overlay-mode", "blend", "--unread")
 
     assert result["schema"] == bench_hud.SCHEMA
     assert result["config"]["reduced_live"] is True
@@ -89,6 +90,27 @@ def test_the_switches_reach_the_pipeline(bench_hud, qapp) -> None:
     names = {row["name"] for row in result["stages"]}
     assert "scope decode" in names and "output (fit + send)" in names
     assert not names & {"scope feed", "thermal feed", "compose (blend)", "thermal tick"}
+
+
+def test_by_default_it_runs_like_the_bench(bench_hud, qapp) -> None:
+    # Side by side, and the scope and thermal feeds unread: the HUD skips them (#558).
+    result = _run(bench_hud)
+
+    assert result["config"]["overlay_mode"] == "side-by-side"
+    assert result["config"]["unread"] == ["scope", "thermal"]
+    fps = result["fps"]
+    assert fps["composite"] > 2
+    assert fps["scope_feed"] == 0 and fps["thermal_feed"] == 0
+    stages = {row["name"] for row in result["stages"]}
+    assert "thermal feed colourise" not in stages
+    assert "compose (blend)" in stages
+
+
+def test_an_unread_composite_isnt_sent(bench_hud, qapp) -> None:
+    result = _run(bench_hud, "--unread", "composite")
+
+    assert result["fps"]["composite"] == 0
+    assert result["fps"]["scope_feed"] > 2 and result["fps"]["thermal_feed"] > 2
 
 
 def test_the_generated_clip_is_the_same_every_run(bench_hud) -> None:
