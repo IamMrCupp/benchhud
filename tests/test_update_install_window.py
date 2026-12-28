@@ -30,8 +30,10 @@ class _Prepared:
 class _Installer:
     suffix = ".dmg"
 
-    def __init__(self, *, refuse: str | None = None, outcome=None, show: bool = True) -> None:
-        self.refuse, self.show = refuse, show
+    def __init__(
+        self, *, refuse: str | None = None, outcome=None, show: bool = True, heeds_cancel=True
+    ) -> None:
+        self.refuse, self.show, self.heeds_cancel = refuse, show, heeds_cancel
         self.outcome = outcome if outcome is not None else _Prepared()
         self.prepared_with: list[str] = []
         self.launched: list = []
@@ -49,7 +51,7 @@ class _Installer:
         if progress is not None:
             progress(50, 100)
         self.release.wait(5)
-        if cancelled is not None and cancelled():
+        if self.heeds_cancel and cancelled is not None and cancelled():
             raise InstallCancelled("cancelled")
         if isinstance(self.outcome, BaseException):
             raise self.outcome
@@ -337,3 +339,48 @@ def test_one_install_at_a_time(qtbot) -> None:
     window.start_update_install("999.0.0")
     assert window.install_box is first
     assert _answer(window) and window.update_install_button is None
+
+
+def test_going_on_air_with_the_last_question_open_stops_it(qtbot) -> None:
+    """Found in review: the box doesn't block the HUD, so ask again at the click."""
+    installer = _Installer()
+    window = _window(qtbot, installer)
+    obs = _Obs(on_air=False)
+    window._obs = obs
+    session = _Session(output=False)
+    window._instrument_session = session
+    window.start_update_install("999.0.0")
+    _click(_wait_box(qtbot, window, "Install benchhud"), "Download and check")
+    box = _wait_box(qtbot, window, "downloaded and checked")
+    session.output = True  # Output ON pressed while the box was open
+    _click(box, "Quit and install")
+    _wait_box(qtbot, window, "supply output is on")
+    assert installer.launched == [] and window.quits == []
+    assert installer.outcome.discarded
+    assert not window._installing
+
+
+def test_a_cancel_while_it_checks_the_app_is_heeded(qtbot) -> None:
+    """Found in review: cancel after the download loop used to be ignored."""
+    installer = _Installer(heeds_cancel=False)  # cancelled after the download, mid-check
+    installer.release.clear()
+    window = _window(qtbot, installer)
+    window.start_update_install("999.0.0")
+    _click(_wait_box(qtbot, window, "Install benchhud"), "Download and check")
+    qtbot.waitUntil(lambda: window.install_progress is not None, timeout=5000)
+    window.install_progress.findChild(QPushButton).click()
+    installer.release.set()
+    qtbot.waitUntil(lambda: not window._installing, timeout=5000)
+    assert installer.outcome.discarded
+    assert "downloaded and checked" not in window.install_box.text()
+
+
+def test_quitting_with_a_checked_download_waiting_throws_it_away(qtbot) -> None:
+    installer = _Installer()
+    window = _window(qtbot, installer)
+    window.start_update_install("999.0.0")
+    _click(_wait_box(qtbot, window, "Install benchhud"), "Download and check")
+    _wait_box(qtbot, window, "downloaded and checked")
+    window.close()
+    assert installer.outcome.discarded
+    assert installer.launched == []

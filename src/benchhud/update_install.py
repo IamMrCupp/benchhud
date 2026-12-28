@@ -14,6 +14,7 @@ powered board losing power mid-job. Whatever can't be confirmed counts as no.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import re
 import sys
@@ -191,6 +192,10 @@ def download(
                 out.write(chunk)
                 digest.update(chunk)
                 done += len(chunk)
+                if asset.size and done > asset.size:
+                    raise InstallError(
+                        f"{asset.name} is bigger than the {asset.size} bytes GitHub lists"
+                    )
                 if progress is not None:
                     progress(done, asset.size)
         if asset.size and done != asset.size:
@@ -202,9 +207,9 @@ def download(
     except InstallError:
         part.unlink(missing_ok=True)
         raise
-    except (urllib.error.URLError, OSError) as exc:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
         part.unlink(missing_ok=True)
-        raise InstallError(f"the download of {asset.name} failed ({exc})") from exc
+        raise InstallError(f"the download of {asset.name} failed ({exc!r})") from exc
 
 
 # --- is it safe to stop the HUD? -------------------------------------------
@@ -233,9 +238,7 @@ def blocking_reason(state: SafetyState) -> str | None:
     if state.obs_connected and state.on_air is None:
         return "OBS didn't say whether it's streaming or recording, so benchhud won't stop now."
     if state.supply_output:
-        return (
-            "The supply output is on, and benchhud turns it off when it quits. Turn it off first."
-        )
+        return "The supply output is on. Turn it off before updating."
     if state.supply_output is None:
         return (
             "The supply didn't say whether its output is on, so benchhud won't stop now. "

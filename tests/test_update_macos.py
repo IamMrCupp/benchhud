@@ -35,7 +35,8 @@ from benchhud.update_macos import (
 
 TEAM = "C4MTP3Z42F"
 IDENT = "com.iammrcupp.benchhud"
-OURS = Signing(IDENT, TEAM)
+DR = f'identifier "{IDENT}" and anchor apple generic and certificate leaf[subject.OU] = {TEAM}'
+OURS = Signing(IDENT, TEAM, DR)
 needs_sh = pytest.mark.skipif(sys.platform == "win32", reason="the swap script is /bin/sh")
 
 
@@ -51,8 +52,10 @@ def _app(folder: Path, version: str = "0.42.0", name: str = "benchhud.app") -> P
 class _Tools:
     """codesign, spctl, hdiutil and ditto, as far as the installer uses them."""
 
-    def __init__(self, *, team: str | None = TEAM, deep_ok=True, notarized=True, image=None):
-        self.team, self.deep_ok, self.notarized = team, deep_ok, notarized
+    def __init__(
+        self, *, team: str | None = TEAM, deep_ok=True, dr_ok=True, notarized=True, image=None
+    ):
+        self.team, self.deep_ok, self.dr_ok, self.notarized = team, deep_ok, dr_ok, notarized
         self.image = image  # the folder a "mounted" .dmg shows
         self.calls: list[list[str]] = []
 
@@ -63,8 +66,11 @@ class _Tools:
         if tool == "codesign" and command[1] == "-dv":
             team = self.team or "not set"
             return 0, f"Executable=x\nIdentifier={IDENT}\nTeamIdentifier={team}\n"
+        if tool == "codesign" and command[1:3] == ["-d", "-r-"]:
+            return 0, f"Executable=x\ndesignated => {DR}\n"
         if tool == "codesign" and command[1] == "--verify":
-            return (0, "") if self.deep_ok else (3, "test-requirement: code failed to satisfy")
+            ok = self.deep_ok if "--deep" in command else self.dr_ok
+            return (0, "") if ok else (3, "test-requirement: code failed to satisfy")
         if tool == "spctl":
             if self.notarized == "signed only":
                 return 0, f"{command[-1]}: accepted\nsource=Developer ID\n"
@@ -121,9 +127,9 @@ def test_what_keeps_a_copy_from_replacing_itself(tmp_path) -> None:
 # --- signatures -------------------------------------------------------------
 
 
-def test_signing_reads_identifier_and_team() -> None:
+def test_signing_reads_identifier_team_and_designated_requirement() -> None:
     assert signing(Path("x.app"), _Tools()) == OURS
-    assert signing(Path("x.app"), _Tools(team=None)) == Signing(IDENT, None)
+    assert signing(Path("x.app"), _Tools(team=None)) == Signing(IDENT, None, DR)
 
 
 def test_an_unsigned_app_has_no_signing() -> None:
@@ -166,11 +172,21 @@ def test_a_good_app_passes_and_says_what_was_checked(tmp_path) -> None:
         (_Tools(deep_ok=False), "0.42.0", f"isn't signed by team {TEAM}"),
         (_Tools(notarized=False), "0.42.0", "Gatekeeper doesn't accept"),
         (_Tools(notarized="signed only"), "0.42.0", "Gatekeeper doesn't accept"),
+        (_Tools(dr_ok=False), "0.42.0", "would ask for the camera again"),
     ],
 )
 def test_a_wrong_app_is_refused(tmp_path, tools, version, message) -> None:
     with pytest.raises(InstallError, match=message):
         verify(_app(tmp_path), expect=OURS, version=version, run=tools)
+
+
+def test_the_running_apps_designated_requirement_is_checked(tmp_path) -> None:
+    tools = _Tools()
+    verify(_app(tmp_path), expect=OURS, version="0.42.0", run=tools)
+    assert ["codesign", "--verify", f"-R={DR}", str(tmp_path / "benchhud.app")] in tools.calls
+    with pytest.raises(InstallError, match="designated requirement"):
+        verify(_app(tmp_path / "b"), expect=Signing(IDENT, TEAM, None), version="0.42.0",
+               run=_Tools())  # fmt: skip
 
 
 def test_nothing_is_checked_against_an_app_without_a_team(tmp_path) -> None:
@@ -251,6 +267,22 @@ def test_a_failed_move_puts_the_old_app_back(tmp_path) -> None:
     assert not update_macos.old_path(target).exists()
 
 
+@needs_sh
+def test_a_stuck_leftover_stops_the_swap_before_anything_moves(tmp_path) -> None:
+    target, staged, command = _swap(tmp_path, _dead_pid())
+    stuck = update_macos.old_path(target) / "locked"
+    stuck.mkdir(parents=True)
+    (stuck / "file").write_text("x")
+    stuck.chmod(0o500)  # rm -rf can't empty it
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    finally:
+        stuck.chmod(0o700)
+    assert done.returncode == 6, done.stdout + done.stderr
+    assert update_macos.bundle_version(target) == "0.41.3"
+    assert not staged.exists()
+
+
 def test_paths_reach_the_script_as_arguments_only(tmp_path) -> None:
     odd = tmp_path / "Apps $(touch pwned); `x`" / "benchhud.app"
     command = swap_command(42, odd, odd.with_name(".new.app"))
@@ -328,6 +360,14 @@ def test_prepare_downloads_stages_and_checks(tmp_path) -> None:
     assert any("notarized" in c for c in prepared.checks)
     prepared.discard()
     assert not prepared.staged.exists()
+
+
+def test_prepare_clears_what_an_interrupted_install_left(tmp_path) -> None:
+    installer = _installer(tmp_path, _Tools())
+    leftover = _app(tmp_path / "Applications", "0.40.0", ".benchhud-update-0.40.0.app")
+    prepared = installer.prepare("0.42.0")
+    assert not leftover.exists()
+    assert prepared.staged.is_dir()
 
 
 def test_a_bad_signature_leaves_nothing_behind(tmp_path) -> None:

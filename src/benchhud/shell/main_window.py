@@ -466,6 +466,8 @@ class MainWindow(QMainWindow):
         self.quit_for_update: Callable[[], None] = self._quit_for_update
         self._installing = False
         self._install_cancel = threading.Event()
+        #: A checked download waiting for the second yes; discarded if benchhud quits.
+        self._pending_update: PreparedUpdate | None = None
         #: The install's dialogs, newest last (kept for tests).
         self.install_box: QMessageBox | None = None
         self.install_progress: QProgressDialog | None = None
@@ -1795,11 +1797,19 @@ class MainWindow(QMainWindow):
             progress.setLabelText(f"Downloading… {done / 1e6:.0f} of {total / 1e6:.0f} MB")
 
     def _on_install_prepared(self, outcome: object) -> None:
+        cancelled = self._install_cancel.is_set()  # before closing: closing emits canceled
         if self.install_progress is not None:
+            self.install_progress.canceled.disconnect()
             self.install_progress.close()
             self.install_progress.deleteLater()
             self.install_progress = None
         if isinstance(outcome, InstallCancelled):
+            self._installing = False
+            return
+        if cancelled:
+            # Cancelled while it copied or checked the app, after the download loop.
+            if not isinstance(outcome, BaseException):
+                outcome.discard()  # type: ignore[attr-defined]
             self._installing = False
             return
         if isinstance(outcome, InstallError):
@@ -1810,12 +1820,18 @@ class MainWindow(QMainWindow):
             self._install_stopped(f"benchhud couldn't install the update: {outcome!r}")
             return
         prepared: PreparedUpdate = outcome  # type: ignore[assignment]
+        self._pending_update = prepared
         self._check_install_safety(lambda state: self._ask_to_replace(prepared, state))
+
+    def _drop_pending(self, prepared: PreparedUpdate) -> None:
+        prepared.discard()
+        if self._pending_update is prepared:
+            self._pending_update = None
 
     def _ask_to_replace(self, prepared: PreparedUpdate, state: SafetyState) -> None:
         reason = blocking_reason(state)
         if reason is not None:
-            prepared.discard()
+            self._drop_pending(prepared)
             self._install_stopped(reason)
             return
         version = html.escape(prepared.version, quote=False)
@@ -1834,13 +1850,23 @@ class MainWindow(QMainWindow):
 
         def answered(button) -> None:
             if button is not go:
-                prepared.discard()
+                self._drop_pending(prepared)
                 self._installing = False
                 return
-            self._replace_and_quit(prepared)
+            # The box doesn't block the HUD: a stream or the supply output may
+            # have started while it was open. Ask again, right before quitting.
+            self._check_install_safety(lambda now: self._replace_if_safe(prepared, now))
 
         box.buttonClicked.connect(answered)
         box.show()
+
+    def _replace_if_safe(self, prepared: PreparedUpdate, state: SafetyState) -> None:
+        reason = blocking_reason(state)
+        if reason is not None:
+            self._drop_pending(prepared)
+            self._install_stopped(reason)
+            return
+        self._replace_and_quit(prepared)
 
     def _replace_and_quit(self, prepared: PreparedUpdate) -> None:
         installer = self.update_installer
@@ -1849,11 +1875,19 @@ class MainWindow(QMainWindow):
                 raise InstallError("this platform has no installer")
             installer.launch(prepared)
         except (InstallError, OSError) as exc:
-            prepared.discard()
+            self._drop_pending(prepared)
             self._install_stopped(f"benchhud couldn't start the install: {exc}")
             return
+        self._pending_update = None  # the helper owns it now
         log.info("update: quitting so %s can be swapped in", prepared.version)
         self.quit_for_update()
+
+    def _abandon_update(self) -> None:
+        """At quit: stop a download in progress and drop a checked one nobody said yes to."""
+        self._install_cancel.set()
+        pending, self._pending_update = self._pending_update, None
+        if pending is not None:
+            pending.discard()
 
     def _quit_for_update(self) -> None:
         self.close()
@@ -3279,6 +3313,7 @@ class MainWindow(QMainWindow):
         self.stop_obs()
         self.stop_terminal()
         self.stop_update_checks()
+        self._abandon_update()
         self.persist_into_config()
         if self._on_persist is not None:
             self._on_persist(self._config)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import urllib.error
 
@@ -126,6 +127,30 @@ def test_an_old_file_of_the_same_name_isnt_trusted(tmp_path) -> None:
     (tmp_path / "benchhud-0.42.0.dmg").write_bytes(b"left from before")
     with pytest.raises(InstallError):
         download(_asset(), tmp_path, opener=_opener(b"wrong"))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_server_that_keeps_sending_is_cut_off(tmp_path) -> None:
+    sent: list[int] = []
+
+    class _Endless(io.BytesIO):
+        def read(self, size=-1):
+            sent.append(size)
+            return b"x" * size
+
+    with pytest.raises(InstallError, match="bigger than"):
+        download(_asset(), tmp_path, opener=lambda url: _Endless())
+    assert len(sent) <= len(PAYLOAD) // update_install.CHUNK + 2
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_connection_cut_mid_body_is_an_install_error(tmp_path) -> None:
+    class _Cut(io.BytesIO):
+        def read(self, size=-1):
+            raise http.client.IncompleteRead(b"partial", 100)
+
+    with pytest.raises(InstallError, match="download of"):
+        download(_asset(), tmp_path, opener=lambda url: _Cut())
     assert list(tmp_path.iterdir()) == []
 
 

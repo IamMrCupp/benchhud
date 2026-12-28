@@ -128,10 +128,15 @@ def refusal(
 
 @dataclass(frozen=True)
 class Signing:
-    """Who signed an app, as ``codesign -dv`` reports it."""
+    """Who signed an app, as ``codesign -dv`` reports it.
+
+    ``designated`` is the app's designated requirement, which is what macOS
+    keys the camera grant to; None when it couldn't be read.
+    """
 
     identifier: str
     team: str | None
+    designated: str | None = None
 
 
 def signing(app: Path, run: Runner = _run) -> Signing:
@@ -143,7 +148,18 @@ def signing(app: Path, run: Runner = _run) -> Signing:
         line.split("=", 1) for line in out.splitlines() if "=" in line and not line.startswith(" ")
     )
     team = fields.get("TeamIdentifier", "").strip()
-    return Signing(fields.get("Identifier", "").strip(), team if _TEAM.match(team) else None)
+    code, out = run(["codesign", "-d", "-r-", str(app)])
+    designated = next(
+        (
+            line.split("=>", 1)[1].strip()
+            for line in out.splitlines()
+            if code == 0 and line.startswith("designated =>")
+        ),
+        None,
+    )
+    return Signing(
+        fields.get("Identifier", "").strip(), team if _TEAM.match(team) else None, designated
+    )
 
 
 def requirement(identifier: str, team: str) -> str:
@@ -196,12 +212,23 @@ def verify(app: Path, *, expect: Signing, version: str, run: Runner = _run) -> l
             f"the downloaded app isn't signed by team {expect.team} as "
             f"{expect.identifier} ({_last_line(out)})"
         )
+    # And the running app's own designated requirement: the camera grant is
+    # keyed to it, so an app that doesn't meet it would lose the grant.
+    if not expect.designated:
+        raise InstallError("couldn't read the running app's designated requirement")
+    code, out = run(["codesign", "--verify", f"-R={expect.designated}", str(app)])
+    if code != 0:
+        raise InstallError(
+            "the downloaded app doesn't meet the running app's designated requirement, "
+            f"so macOS would ask for the camera again ({_last_line(out)})"
+        )
     code, out = run(["spctl", "--assess", "--type", "execute", "-vv", str(app)])
     if code != 0 or "source=Notarized Developer ID" not in out:
         raise InstallError(f"Gatekeeper doesn't accept the downloaded app ({_last_line(out)})")
     return [
         "matches GitHub's sha256",
         f"signed with Developer ID team {expect.team} as {expect.identifier}",
+        "meets the running app's designated requirement, so the camera grant carries over",
         "notarized by Apple",
         f"version {version}",
     ]
@@ -213,6 +240,12 @@ def _last_line(text: str) -> str:
 
 
 # --- staging ----------------------------------------------------------------
+
+
+def sweep(target: Path) -> None:
+    """Remove staged copies an earlier install left behind (benchhud quit mid-way)."""
+    for leftover in target.parent.glob(f".{target.stem}-update-*.app"):
+        shutil.rmtree(leftover, ignore_errors=True)
 
 
 def staged_path(target: Path, version: str) -> Path:
@@ -270,6 +303,12 @@ while /bin/kill -0 "$pid" 2>/dev/null; do
   /bin/sleep 0.5
 done
 /bin/rm -rf "$old"
+if [ -e "$old" ]; then
+  echo "couldn't clear $old from an earlier update; nothing replaced"
+  /bin/rm -rf "$staged"
+  reopen
+  exit 6
+fi
 if ! /bin/mv "$target" "$old"; then
   echo "couldn't move $target aside; nothing replaced"
   /bin/rm -rf "$staged"
@@ -278,7 +317,10 @@ if ! /bin/mv "$target" "$old"; then
 fi
 if ! /bin/mv "$staged" "$target"; then
   echo "couldn't move the new app in; putting the old one back"
-  /bin/mv "$old" "$target"
+  if ! /bin/mv "$old" "$target"; then
+    echo "couldn't put the old app back either; it's at $old"
+    exit 7
+  fi
   reopen
   exit 5
 fi
@@ -390,6 +432,7 @@ class MacInstaller:
                 "The running benchhud isn't signed with a Developer ID, so there's nothing to "
                 "check a download against. Use the .dmg from the release page."
             )
+        sweep(target)
         asset = release_asset(version, self.suffix, get_json=self._get_json)
         dmg = download(
             asset, self._cache, progress=progress, cancelled=cancelled, opener=self._opener
