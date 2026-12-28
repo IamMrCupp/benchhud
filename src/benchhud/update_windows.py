@@ -51,6 +51,7 @@ param(
     [int]$Relaunch = 1
 )
 $ErrorActionPreference = 'Stop'
+Write-Output "update helper: waiting for benchhud ($BenchhudPid) to quit"
 $deadline = (Get-Date).AddMinutes(10)
 while (Get-Process -Id $BenchhudPid -ErrorAction SilentlyContinue) {
     if ((Get-Date) -gt $deadline) {
@@ -178,7 +179,9 @@ def launch_helper(
     )
     flags = 0
     if sys.platform == "win32":
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        # A hidden console of its own, not DETACHED_PROCESS: powershell.exe with
+        # no console at all exits 0 without running the script (seen in CI).
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     with (cache / "update.log").open("a") as out:
         return popen(
             command,

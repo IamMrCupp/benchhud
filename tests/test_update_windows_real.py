@@ -199,7 +199,8 @@ def test_the_helper_waits_for_benchhud_to_quit(installed, tmp_path) -> None:
     code = helper.wait(timeout=300)
     assert code not in (0, 3010)  # msiexec had no .msi to run once it stopped waiting
     assert _code_version(exe) == previous
-    assert "msiexec exited with" in (tmp_path / "cache" / "update.log").read_text()
+    log = (tmp_path / "cache" / "update.log").read_text()
+    assert "waiting for benchhud" in log and "msiexec exited with" in log, log
 
 
 def test_the_latest_release_replaces_the_previous_one(installed, tmp_path) -> None:
