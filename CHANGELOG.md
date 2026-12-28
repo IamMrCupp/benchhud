@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.42.1](https://github.com/IamMrCupp/benchhud/compare/v0.42.0...v0.42.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **bench:** load OpenCV after benchhud so its pool waits instead of spinning, as in the app ([cc1709e](https://github.com/IamMrCupp/benchhud/commit/cc1709e1b856bb39d93b755e67545e998ac83873))
+* **bench:** test the writer-thread wrap, flag settings an older result lacks, and refresh the sample output ([78c70a7](https://github.com/IamMrCupp/benchhud/commit/78c70a79de056aad0702a1a1bc40434916ecfe19))
+* **output:** keep INTER_AREA below a 0.9 shrink, where bilinear moirés fine text ([102f1fa](https://github.com/IamMrCupp/benchhud/commit/102f1faaed7d12d13c971ef09e12a59b17d502ce))
+* **overlay:** check percentile's q like numpy, match numpy-typed q, and copy a transposed frame once ([6e33f7e](https://github.com/IamMrCupp/benchhud/commit/6e33f7eedaf882af06e7fa5d2dd45f8287c29c0d))
+* **overlay:** hand numpy-typed and bool q to numpy, and return the max of a range as it is ([20e626d](https://github.com/IamMrCupp/benchhud/commit/20e626ddf882ef6224642cfa20246cabf267e2b9))
+
+
+### Performance
+
+* **bench:** run bench_hud.py side by side with the bench's unread feeds and the app's writer thread ([c4d4a5e](https://github.com/IamMrCupp/benchhud/commit/c4d4a5ead9acb68b54057e7f27ff319168793632))
+* **output:** fit a frame that shrinks by less than half with bilinear, not INTER_AREA ([1ee6acd](https://github.com/IamMrCupp/benchhud/commit/1ee6acd711e6d0efdf8729545301839ae70905f7))
+* **overlay:** take the auto range's percentile with one SIMD partition, same number as np.percentile ([1401af5](https://github.com/IamMrCupp/benchhud/commit/1401af5f46196ed7f9bc5627dc229e69e06b6ba5))
+
 ## [0.42.0](https://github.com/IamMrCupp/benchhud/compare/v0.41.3...v0.42.0) (2026-12-28)
 
 
