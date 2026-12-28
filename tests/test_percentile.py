@@ -59,8 +59,19 @@ def test_exactly_halfway_counts_back_from_the_upper_value() -> None:
 def test_what_the_hud_never_passes_still_matches_numpy() -> None:
     values = np.linspace(20.0, 40.0, 101, dtype=np.float32)
     # numpy computes the index in q's own type for a numpy-typed q.
-    for q in (np.float32(37.3), np.float16(12.5), np.float64(72.75), np.int64(50)):
+    for q in (np.float32(37.3), np.float16(12.5), np.float64(72.75), np.int64(50), True):
         assert percentile(values, q) == float(np.percentile(values, q)), q
+    # bool q: numpy interpolates in float64, so a float32 frame rounds apart.
+    board = (24 + np.random.default_rng(0).normal(0, 0.3, 50)).astype(np.float32)
+    assert percentile(board, True) == float(np.percentile(board, True))
+    # float16 q on more values than float16 can count: numpy's index overflows
+    # to nan, and so does the answer.
+    many = np.linspace(0.0, 1.0, 70000, dtype=np.float32)
+    with np.errstate(over="ignore", invalid="ignore"):
+        assert np.isnan(np.percentile(many, np.float16(50)))
+        assert np.isnan(percentile(many, np.float16(50)))
+    # A lone -0.0 comes back as -0.0, to the bit.
+    assert np.signbit(percentile(np.array([-0.0], dtype=np.float32), 50.0))
     for q in (-1.0, 100.5):
         with pytest.raises(ValueError):
             np.percentile(values, q)

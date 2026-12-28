@@ -221,13 +221,17 @@ def percentile(values: np.ndarray, q: float) -> float:
     range doesn't move by a single bit.
     """
     values = np.asarray(values)
-    if values.size == 0 or not 0 <= q <= 100:
-        return float(np.percentile(values, q))  # numpy's own error
+    if values.size == 0 or type(q) not in (int, float) or not 0 <= q <= 100:
+        # Nothing the HUD passes: no values, a q out of range, or a numpy-typed
+        # (or bool) q, which numpy computes in q's own type. numpy's own answer.
+        return float(np.percentile(values, q))
     flat = values.reshape(-1)
     index = (flat.size - 1) * (q / 100)
     if index >= flat.size - 1:
-        low = high = flat.max()
-        gamma = 0.0
+        top = flat.max()
+        if np.isfinite(top):
+            return float(top)  # as it is, -0.0 included
+        return float(np.percentile(values, q))  # numpy gives nan for an inf max
     else:
         below = int(index)
         gamma = index - below
@@ -239,8 +243,7 @@ def percentile(values: np.ndarray, q: float) -> float:
             flat.partition(below)  # reshape already copied (a transposed view)
         low, high = flat[below], flat[below + 1 :].min()
     # NaN sorts last and the value above always takes in the last one, and the
-    # lerp below is numpy's, so a NaN or an inf comes out as numpy's does. So
-    # does a numpy-typed q, which numpy (and this) computes in q's own type.
+    # lerp below is numpy's, so a NaN or an inf comes out as numpy's does.
     step = high - low
     return float(high - step * (1 - gamma) if gamma >= 0.5 else low + step * gamma)
 

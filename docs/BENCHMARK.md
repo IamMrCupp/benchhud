@@ -156,8 +156,9 @@ appear. `--unread` with no names brings them back.
 - **Output fps** is frames handed to each sink's writer thread over the
   measured time. Repeats the writer sends on its own (a held feed, a late
   frame) aren't counted. The cap is a Qt timer, and a cap of 15 measures about
-  15.6, here and on the live HUD. Well below the cap, the pipeline can't keep up. `scope frames decoded` under the
-  camera's 30 is decode on demand doing its job (#346), not a drop.
+  15.6, here and on the live HUD. Well below the cap, the pipeline can't keep
+  up. `scope frames decoded` under the camera's 30 is decode on demand doing its
+  job (#346), not a drop.
 - **CPU, whole process** is user plus system time over wall time, in percent of
   one core, the unit `top` uses. 250 is two and a half cores.
 - **Per thread.** On Linux every thread is read from `/proc/self/task` and
