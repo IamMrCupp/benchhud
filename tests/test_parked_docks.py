@@ -59,6 +59,7 @@ def test_a_tabbed_away_panel_is_visible_to_qt_but_not_on_screen(qtbot, feeds):
 
 def test_a_parked_scope_panel_draws_nothing_until_its_tab_comes_back(qtbot, feeds):
     manager, scope, _thermal = feeds()
+    _front(qtbot, manager, "scope")  # sized for real first, so no resize redraws it later
     _front(qtbot, manager, "thermal")
 
     scope.update_frame(FRAME)

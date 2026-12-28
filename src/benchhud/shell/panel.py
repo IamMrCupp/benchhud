@@ -55,6 +55,10 @@ class Panel(QWidget):
             raise ValueError(f"{type(self).__name__} must set a non-empty panel_id")
         self.setObjectName(f"panel__{self.panel_id}")
 
+    def dock_visibility_changed(self, shown: bool) -> None:
+        if shown:
+            self.dock_shown()
+
     def dock_shown(self) -> None:
         """The panel's dock came to the front: its tab was picked, or it opened.
 
