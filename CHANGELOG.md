@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.42.0](https://github.com/IamMrCupp/benchhud/compare/v0.41.3...v0.42.0) (2026-12-28)
+
+
+### Features
+
+* **updates:** install a newer release on macOS from Help → Check for updates ([e7ebad5](https://github.com/IamMrCupp/benchhud/commit/e7ebad58ad529971219361dfad8f59ad6d9a3fbf))
+* **updates:** install a newer release on Windows, per user, from Help → Check for updates ([67427c4](https://github.com/IamMrCupp/benchhud/commit/67427c489eb6420c47a850230681a4376b58bae7))
+
+
+### Bug Fixes
+
+* **updates:** ask again at the last click, check the designated requirement, and clean up after a cancel or quit ([bd1fe07](https://github.com/IamMrCupp/benchhud/commit/bd1fe07eec8fcc03e2a066007c73d026ccc5acaf))
+* **updates:** bring benchhud back before any message, and only wait on benchhud itself ([f5969e3](https://github.com/IamMrCupp/benchhud/commit/f5969e37fcd37bbdf799e8aaa9986118f916e94c))
+* **updates:** find the running copy through the OS, since Briefcase leaves sys.executable empty ([e02f787](https://github.com/IamMrCupp/benchhud/commit/e02f7879e7bd4200c15e796ef95069b151cc9f02))
+* **updates:** give the Windows helper a hidden console so PowerShell runs its script ([d2c6c3f](https://github.com/IamMrCupp/benchhud/commit/d2c6c3f5cf37d0c5f288881f993d7e041249d041))
+* **updates:** wait on a process handle, keep benchhud coming back, and run msiexec quietly when nobody's there ([84d7f4c](https://github.com/IamMrCupp/benchhud/commit/84d7f4cc901547a7851f910951febebcdf5bd8c4))
+
+
+### Performance
+
+* **bench:** report allocation sites, growth and per-frame churn in bench_hud ([af4020a](https://github.com/IamMrCupp/benchhud/commit/af4020aedd0375f6d37aa7d4f1c8eed0b006d201))
+* **overlay:** colour and blend the thermal in reused buffers, draw the scale bar in place ([0a78f6e](https://github.com/IamMrCupp/benchhud/commit/0a78f6eb25a106308f9cabd612011423e214002f))
+
 ## [0.41.3](https://github.com/IamMrCupp/benchhud/compare/v0.41.2...v0.41.3) (2026-12-28)
 
 
