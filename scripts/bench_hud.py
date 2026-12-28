@@ -47,6 +47,12 @@ from typing import Any
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Before cv2 loads, so OpenCV's pool runs the way the app sets it: waiting on a
+# condition between jobs, not spinning (#558). Importing cv2 first measured a
+# busy-waiting worker the app doesn't have.
+import benchhud
+
+# isort: split
 import cv2
 import numpy as np
 
@@ -717,8 +723,6 @@ def run(args: argparse.Namespace) -> dict:
     from benchhud.shell.main_window import MainWindow
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
-
-    import benchhud
 
     # Not resolved: frames carry the path the code was imported from, symlinks and all.
     namer = SiteNamer(

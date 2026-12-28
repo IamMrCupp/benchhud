@@ -113,6 +113,36 @@ def test_an_unread_composite_isnt_sent(bench_hud, qapp) -> None:
     assert result["fps"]["scope_feed"] > 2 and result["fps"]["thermal_feed"] > 2
 
 
+def test_opencv_loads_with_the_apps_pool_settings(tmp_path) -> None:
+    # The app turns OpenCV's busy-waiting pool off before cv2 loads (#558).
+    # The script imported cv2 first and measured a spinning worker the app
+    # doesn't have (#636). A fresh process, so nothing has loaded cv2 yet.
+    import os
+    import subprocess
+
+    probe = (
+        "import importlib.abc, os, sys\n"
+        "seen = {}\n"
+        "class Watch(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'cv2' and not seen:\n"
+        "            seen.update({k: os.environ.get(k) for k in\n"
+        "                ('OPENCV_THREAD_POOL_ACTIVE_WAIT_WORKER',\n"
+        "                 'OPENCV_THREAD_POOL_ACTIVE_WAIT_MAIN')})\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, Watch())\n"
+        "import importlib.util\n"
+        f"spec = importlib.util.spec_from_file_location('bench_hud', {str(_SCRIPT)!r})\n"
+        "spec.loader.exec_module(importlib.util.module_from_spec(spec))\n"
+        "print(sorted(seen.values()))\n"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCV_THREAD_POOL")}
+    out = subprocess.run(
+        [sys.executable, "-c", probe], env=env, capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip().splitlines()[-1] == "['0', '0']"
+
+
 def test_the_generated_clip_is_the_same_every_run(bench_hud) -> None:
     first = bench_hud.generate_clip(320, 180, 2)
     again = bench_hud.generate_clip(320, 180, 2)
