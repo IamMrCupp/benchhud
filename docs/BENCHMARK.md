@@ -163,6 +163,52 @@ nothing about the bench.
 
 The JSON has the same numbers plus the host, the versions and the settings.
 
+## Memory
+
+Two switches look at memory instead of time. They're one at a time, and both
+slow the run, so read their fps and CPU lines as "under a profiler", not as
+the pipeline's speed.
+
+```bash
+uv run scripts/bench_hud.py --tracemalloc --duration 600
+```
+
+```bash
+uv run --with memray scripts/bench_hud.py --memray window.bin --duration 120
+```
+
+- **`--tracemalloc`** traces Python objects and numpy's array buffers from
+  before the window is built. It reports what's traced at the start and end of
+  the measured window (the difference is growth: a leak shows up here), the
+  peak, how far a scope tick and a thermal tick take the heap above where they
+  started ("held at once"), and the top sites by size and by count: what's live
+  at the end, and what grew. The start and end totals leave out the
+  benchmark's own sites (below), which would otherwise read as growth. "Held at
+  once" is the whole process's heap, so what the reader threads allocate during
+  a tick is in it too. It can't see memory Qt or OpenCV allocate in C++,
+  and it can't count memory that's allocated and freed between two snapshots.
+- **`--memray FILE`** records every allocation in the measured window with
+  [memray](https://github.com/bloomberg/memray), freed or not, malloc and all,
+  so Qt's and OpenCV's buffers count too. It reports what the HUD allocates per
+  composite frame and per second, leaving out the benchmark's own sites, and
+  the top sites by size and by count. The thermal is read at the camera's rate
+  whatever the cap, so per frame changes with `--fps`: compare runs at the same
+  rate.
+  That's churn: memory that isn't leaked but is allocated, filled and thrown
+  away every frame. Python's small objects come from pymalloc's arenas, so they
+  show as arenas, not one by one. The capture stays in `FILE` for
+  `memray stats` or `memray flamegraph`. memray isn't a dependency of the app;
+  `uv run --with memray` brings it in for the run.
+
+A site is named after the innermost line in benchhud's own code, so the array
+numpy allocates inside `np.clip` is charged to the benchhud line that called
+`np.clip`. Memory the script allocates itself (the stand-in cameras, the
+generated clip) is marked `(benchmark)`: on the bench a camera driver does
+that work instead. `(no Python frame)` is memory OpenCV's and Qt's own threads
+allocate. `--top` sets how many sites each table lists.
+
+`--compare` lines up the memory numbers too, when both runs have them.
+
 ## What it can't tell you
 
 - **The bench's frame rate.** A laptop isn't a Ryzen Embedded with OBS on the
@@ -172,9 +218,10 @@ The JSON has the same numbers plus the host, the versions and the settings.
   copy aren't in it.
 - **Painting to a screen.** Offscreen Qt does the pixmap work but never hands a
   frame to a compositor or a GPU.
-- **Long-uptime drift.** It measures seconds after start. The live HUD is
+- **Long-uptime drift.** It measures minutes at most. The live HUD is
   measured five minutes or more after start, reading the feed node OBS doesn't
-  hold.
+  hold. Its memory over days is read from `/proc` and the unit's cgroup, not
+  from here.
 
 ## Keeping it honest
 
