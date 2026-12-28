@@ -4,8 +4,9 @@
 session or a script. The loopback server takes the commands; this module holds
 what the two ends share:
 
-* :class:`JobControl` — what the server calls. The three hooks are supplied by
-  the shell and each one blocks until the GUI thread has done the work.
+* :class:`JobControl` — what the server calls. The hooks are supplied by the
+  shell and each one blocks until the GUI thread has done the work. Since
+  #330 it also carries the camera-shot hooks behind ``benchhud camera …``.
 * the **control file** — ``control.json`` beside the config, owner-only
   (``0600``), written when the server starts and removed when it stops. It
   holds the server's port and a token that's new every launch. Reading that
@@ -76,6 +77,19 @@ def clean_fields(raw: dict[str, Any]) -> dict[str, str]:
     return fields
 
 
+class CommandFailed(Exception):
+    """A command the app understood but couldn't carry out (#330).
+
+    The message says why, in words fit for a terminal; ``status`` is the HTTP
+    answer the server sends with it (404 for a name that isn't there, 409 for
+    one that can't be done right now).
+    """
+
+    def __init__(self, message: str, status: int = 409) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 def default_control_path() -> Path:
     """``control.json`` beside the live config file."""
     from benchhud.config import default_config_path
@@ -96,12 +110,19 @@ class JobControl:
     ``update_job`` take fields already through :func:`clean_fields`;
     ``select_job`` and ``update_job`` return None for an id that doesn't exist;
     any of them raises ``TimeoutError`` when the GUI thread didn't answer.
+
+    The camera hooks (#330) are optional, and their paths 404 without them.
+    ``list_cameras`` returns the cameras and their shot names; ``go_to_shot``
+    takes ``(shot, camera or None)`` and raises :class:`CommandFailed` when
+    there's no such shot or the camera can't be moved.
     """
 
     list_jobs: Callable[[], dict[str, Any]]
     create_job: Callable[[dict[str, str]], dict[str, Any]]
     select_job: Callable[[int], dict[str, Any] | None]
     update_job: Callable[[int, dict[str, str]], dict[str, Any] | None]
+    list_cameras: Callable[[], dict[str, Any]] | None = None
+    go_to_shot: Callable[[str, str | None], dict[str, Any]] | None = None
     token: str = field(default_factory=new_token, repr=False)
 
     def authorised(self, header: str | None) -> bool:
