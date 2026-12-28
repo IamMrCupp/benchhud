@@ -194,6 +194,24 @@ def test_a_one_colour_power_line_is_dashed(qtbot):
     assert contrast(2) < 0.6  # power: dashed
 
 
+def test_a_steady_voltage_power_line_doesnt_hide_current(qtbot):
+    """#612: with V steady, power is a scaled copy of current, so both normalise
+    onto the same line. Graphite draws power last; dashed, current still shows."""
+    flat = ((0.0, 0.5), (1.0, 0.5))
+    part = GraphPart(lines=((), flat, flat), reference=(), legend=("", "", ""), waiting=False)
+    pixels = _pixels(render_instrument(None, part, look="graphite", scale=2.0))
+
+    def count(hex_colour: str) -> int:
+        r, g, b = (int(hex_colour[i : i + 2], 16) for i in (1, 3, 5))
+        diff = np.abs(pixels[:, :, :3].astype(int) - np.array([b, g, r])).max(axis=2)
+        return int((diff <= 40).sum())
+
+    # Hundreds of current pixels in the gaps; a solid glow or round caps
+    # over the gaps leave a handful at most.
+    assert count(palette().current) > 200
+    assert count(palette().power) > 200
+
+
 def test_the_meter_overlay_alone_wears_its_theme(qtbot):
     from benchhud.overlay.telemetry import draw_telemetry_overlay
 

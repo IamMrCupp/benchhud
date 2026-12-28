@@ -45,10 +45,10 @@ from benchhud.overlay.graph import WAITING
 from benchhud.overlay.instrument_theme import (
     DEFAULT_LAYOUT,
     DEFAULT_THEME,
-    MONO_LINE_STYLES,
     Colours,
     InstrumentTheme,
     layout,
+    line_styles,
     resolve,
     theme,
 )
@@ -78,6 +78,8 @@ _PLACEHOLDER = "—"
 _LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 _RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 _RIGHT_BOTTOM = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom
+#: How much wider than its line a series' glow is drawn.
+_GLOW_WIDTH = 1.6
 _TOP_LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
 
 
@@ -541,7 +543,7 @@ def _draw_graph(
 ) -> None:
     inner = rect.adjusted(round(6 * lay.f), round(6 * lay.f), -round(6 * lay.f), -round(6 * lay.f))
     line_colours = (colours.voltage, colours.current, colours.power)
-    styles = MONO_LINE_STYLES if t.mono else ((1.0, (), 1.0),) * 3
+    styles = line_styles(t.mono)
     if show_legend:
         p.setFont(lay.legend)
         metrics = QFontMetrics(lay.legend)
@@ -580,8 +582,12 @@ def _draw_graph(
     for colour, line, (width, dash, alpha) in zip(line_colours, graph.lines, styles, strict=True):
         if len(line) < 2:
             continue
+        # A dashed line gets flat caps: round ones would eat its gaps, and the
+        # gaps are what let a line underneath show through (#612). Its glow
+        # follows the same dashes, scaled to the wider glow pen, for the same reason.
+        cap = Qt.PenCapStyle.FlatCap if dash else Qt.PenCapStyle.RoundCap
         pen = QPen(_colour(colour, alpha), line_w * width)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setCapStyle(cap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         if dash:
             pen.setDashPattern(list(dash))
@@ -589,7 +595,11 @@ def _draw_graph(
         shape = polygon(line)
         p.drawPolyline(shape)
         if g is not None:
-            g.setPen(QPen(_colour(colour, alpha), line_w * width * 1.6))
+            glow = QPen(_colour(colour, alpha), line_w * width * _GLOW_WIDTH)
+            glow.setCapStyle(cap)
+            if dash:
+                glow.setDashPattern([d / _GLOW_WIDTH for d in dash])
+            g.setPen(glow)
             g.drawPolyline(shape)
 
 

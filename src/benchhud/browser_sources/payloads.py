@@ -25,7 +25,7 @@ from benchhud.overlay.graph import SERIES, build_graph_model
 from benchhud.overlay.instrument_theme import (
     DEFAULT_LAYOUT,
     DEFAULT_THEME,
-    MONO_LINE_STYLES,
+    line_styles,
     page_theme,
     resolve,
     theme,
@@ -66,13 +66,14 @@ def graph_payload(
 
     ``reference`` is the known-good power-on curve (#263), drawn dashed. In a
     one-colour theme every line is the same colour, so each also carries a
-    ``style`` (width factor, dash, alpha) that tells it apart (#611).
+    ``style`` (width factor, dash, alpha) that tells it apart (#611); power is
+    dashed in every theme so it can't hide current (#612).
     """
     model = build_graph_model(samples, window_seconds, reference)
     series = colours or palette()
     c = resolve(theme(look), series)
     mono = theme(look).mono
-    styles = MONO_LINE_STYLES if mono else ((1.0, (), 1.0),) * len(SERIES)
+    styles = line_styles(mono)
     return {
         "window_seconds": model.window_seconds,
         "series": [

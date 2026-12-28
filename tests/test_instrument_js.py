@@ -18,7 +18,12 @@ import pytest
 
 from benchhud.browser_sources.payloads import graph_payload
 from benchhud.instruments.power_history import PowerSample
-from benchhud.overlay.instrument_theme import MONO_LINE_STYLES, THEMES, page_theme
+from benchhud.overlay.instrument_theme import (
+    COLOUR_LINE_STYLES,
+    MONO_LINE_STYLES,
+    THEMES,
+    page_theme,
+)
 
 HARNESS = Path(__file__).with_name("instrument_harness.js")
 
@@ -108,11 +113,15 @@ def test_one_colour_lines_are_drawn_in_their_own_styles(run) -> None:
         assert line["blur"] == pytest.approx(6 * THEMES["teal-vfd"].glow)
 
 
-def test_series_coloured_lines_are_solid_and_glow_with_the_theme(run) -> None:
+def test_series_coloured_lines_dash_only_power_and_glow_with_the_theme(run) -> None:
     data = _graph("graphite")
     lines = run(graph=data)["strokes"][-3:]
     assert [line["stroke"] for line in lines] == [s["colour"] for s in data["series"]]
-    assert all(line["dash"] == [] and line["alpha"] == 1 for line in lines)
+    assert all(line["alpha"] == 1 for line in lines)
+    assert lines[0]["dash"] == lines[1]["dash"] == []
+    assert lines[2]["dash"] == pytest.approx([d * 1.8 for d in COLOUR_LINE_STYLES[2][1]])
+    # flat ends on the dashed line, or round caps close its gaps (#612)
+    assert [line["cap"] for line in lines] == ["round", "round", "butt"]
     assert all(line["blur"] == pytest.approx(6 * THEMES["graphite"].glow) for line in lines)
 
 

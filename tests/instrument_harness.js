@@ -41,7 +41,7 @@ function context() {
   ctx.setLineDash = (dash) => { ctx.dash = dash; };
   ctx.stroke = () => calls.push({
     stroke: ctx.strokeStyle, width: ctx.lineWidth, alpha: ctx.globalAlpha,
-    dash: ctx.dash || [], blur: ctx.shadowBlur,
+    dash: ctx.dash || [], blur: ctx.shadowBlur, cap: ctx.lineCap,
   });
   return ctx;
 }
