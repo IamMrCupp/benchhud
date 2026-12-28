@@ -31,16 +31,20 @@ touches a camera on a Mac.
 
 Needs Xcode command-line tools and [uv](https://docs.astral.sh/uv/).
 
+Every command here names the Briefcase CI builds with (`BRIEFCASE_VERSION` in
+`.github/workflows/ci.yml`), so a local build matches a release. When that pin
+moves, the version here moves with it.
+
 ```sh
-uvx briefcase create macOS app    # first time, or after dependency changes
-uvx briefcase build macOS app     # ad-hoc signed .app in build/
-uvx briefcase run macOS app       # build + launch
+uvx briefcase@0.4.8 create macOS app    # first time, or after dependency changes
+uvx briefcase@0.4.8 build macOS app     # ad-hoc signed .app in build/
+uvx briefcase@0.4.8 run macOS app       # build + launch
 ```
 
 To sign with the Developer ID (you need this for the camera grant to stick, see below):
 
 ```sh
-uvx briefcase package macOS app -p zip --no-notarize \
+uvx briefcase@0.4.8 package macOS app -p zip --no-notarize \
   --identity "Developer ID Application: AARON MICHAEL CUPP (C4MTP3Z42F)"
 ```
 
@@ -64,7 +68,7 @@ The zip above only works on the Mac that built it. On any other Mac, Gatekeeper
 blocks an app that Apple hasn't notarized. To hand benchhud to someone:
 
 ```sh
-uvx --from briefcase python packaging/macos/package_dmg.py \
+uvx --from briefcase==0.4.8 python packaging/macos/package_dmg.py \
   "Developer ID Application: AARON MICHAEL CUPP (C4MTP3Z42F)"
 ```
 
@@ -128,7 +132,7 @@ Briefcase writes `Entitlements.plist` when it **creates** the bundle, so after
 changing entitlements, `update` isn't enough. Recreate it:
 
 ```sh
-rm -rf build/benchhud/macos && uvx briefcase create macOS app
+rm -rf build/benchhud/macos && uvx briefcase@0.4.8 create macOS app
 ```
 
 ### Sign it, even locally
@@ -232,7 +236,7 @@ may let Briefcase's own step work.
 
 The first build is slow: pulling the image and installing PySide6 and OpenCV,
 all emulated, can take 10+ minutes. On the bench itself, build natively with
-`uvx briefcase package linux system` (no Docker, no `--target`).
+`uvx briefcase@0.4.8 package linux system` (no Docker, no `--target`).
 
 **Why not Flatpak or AppImage:** benchhud opens raw `/dev/video*`,
 `/dev/ttyUSB*` and a v4l2loopback node. Flatpak's sandbox fights all three, and a
@@ -341,9 +345,9 @@ version into `Info.plist` only at `create`, like the entitlements above, so
 number. Found building 0.2.0:
 
 ```sh
-rm -rf build/benchhud/macos && uvx briefcase create macOS app
-uvx briefcase build macOS app
-uvx briefcase package macOS app -p zip --no-notarize --identity "…"
+rm -rf build/benchhud/macos && uvx briefcase@0.4.8 create macOS app
+uvx briefcase@0.4.8 build macOS app
+uvx briefcase@0.4.8 package macOS app -p zip --no-notarize --identity "…"
 ```
 
 Check it with `defaults read "$PWD/build/benchhud/macos/app/benchhud.app/Contents/Info.plist" CFBundleShortVersionString`.

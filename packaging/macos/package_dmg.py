@@ -19,8 +19,8 @@ So this does it in the order that staples both:
     python packaging/macos/package_dmg.py "Developer ID Application: NAME (TEAMID)"
 
 Run it from the repo root, after ``briefcase create`` and ``briefcase build``,
-with the Python that has Briefcase installed (``uvx --from briefcase python …``
-works). It needs the notary credential Briefcase uses, a keychain profile
+with the Python that has Briefcase installed (``uvx --from briefcase==0.4.8 python …``
+works: the version CI pins). It needs the notary credential Briefcase uses, a keychain profile
 named ``briefcase-macOS-<team id>``; see docs/PACKAGING.md.
 
 Two submissions to Apple, so it takes about twice as long as the image alone.
