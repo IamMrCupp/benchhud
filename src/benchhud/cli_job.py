@@ -48,6 +48,12 @@ NOT_RUNNING = (
 )
 
 
+OLDER_APP = (
+    "the benchhud that's running doesn't know this command; "
+    "it was started before an upgrade, so restart it"
+)
+
+
 class JobCommandError(Exception):
     """The command didn't happen; the message says why."""
 
@@ -85,6 +91,9 @@ def call_app(
     if response.status == http.client.FORBIDDEN:
         # Something answers on that port, but not the benchhud that wrote the file.
         raise JobCommandError(NOT_RUNNING)
+    if response.status == http.client.NOT_FOUND and not isinstance(reply, dict):
+        # The route itself is missing: an app started before this command existed.
+        raise JobCommandError(OLDER_APP)
     if response.status != http.client.OK or not isinstance(reply, dict):
         detail = reply.get("error") if isinstance(reply, dict) else None
         raise JobCommandError(detail or f"benchhud answered {response.status}")

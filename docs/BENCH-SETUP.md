@@ -625,7 +625,8 @@ benchhud camera shot Reflow             # the one camera with a Reflow shot
 benchhud camera shot Face --camera PIXY # when more than one camera has it
 ```
 
-Names match exactly, or failing that in any case. The panel follows: it shows
+Names match exactly, or failing that in any case. `--camera` also takes the
+camera's device path, for two cameras with the same name. The panel follows: it shows
 the camera and the shot, and the sliders land where the camera went. It talks
 to the app over the same local server and token as `benchhud job` (see
 [JOBS.md](JOBS.md#from-a-terminal)), so it needs **Serve panels to OBS as

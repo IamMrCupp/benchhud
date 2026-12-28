@@ -331,18 +331,23 @@ class CamerasPanel(Panel):
     def _find_shot(self, shot: str, camera: str | None) -> tuple[CameraConfig, str]:
         """The camera and the shot's saved name for a command's names.
 
-        With no camera named, the shot has to belong to exactly one camera.
+        ``camera`` is a camera's name or its device path. With no camera named,
+        the shot has to belong to exactly one camera.
         Raises :class:`ShotNotFound` for a name that isn't there and
         :class:`ShotFailed` when it's ambiguous.
         """
         cams = self._cameras
         if camera is not None:
+            by_device = [cam for cam in self._cameras if cam.device == camera]
             names = set(_pick((cam.name for cam in self._cameras), camera))
-            cams = [cam for cam in self._cameras if cam.name in names]
+            cams = by_device or [cam for cam in self._cameras if cam.name in names]
             if not cams:
                 known = ", ".join(cam.name for cam in self._cameras) or "none yet"
                 raise ShotNotFound(f"no camera named {camera!r} (cameras: {known})")
-        hits = [(cam, name) for cam in cams for name in _pick(cam.shots, shot)]
+        # The exact spelling wins across every camera, before any case-blind match.
+        hits = [(cam, shot) for cam in cams if shot in cam.shots]
+        if not hits:
+            hits = [(cam, name) for cam in cams for name in _pick(cam.shots, shot)]
         if not hits:
             if camera is not None and len(cams) == 1:
                 saved = ", ".join(cams[0].shots) or "none yet"
@@ -358,7 +363,7 @@ class CamerasPanel(Panel):
                 )
             raise ShotFailed(
                 f"more than one camera has a shot named {shot!r} ({', '.join(owners)}); "
-                "name the camera with --camera"
+                "name the camera with --camera (its name, or its device from `list --json`)"
             )
         return hits[0]
 
@@ -372,12 +377,15 @@ class CamerasPanel(Panel):
 
         Raises :class:`ShotNotFound` when no camera or shot answers to the
         name, and :class:`ShotFailed` when it's ambiguous or the camera can't
-        be moved (off Linux, unreachable, or nothing to set).
+        be moved (off Linux, a slider held, unreachable, or nothing to set).
         """
         if not self._supported:
             raise ShotFailed("aiming cameras needs Linux (V4L2 controls)")
+        if any(slider.isSliderDown() for slider in self.sliders.values()):
+            # Letting go would move the camera again, off the shot.
+            raise ShotFailed("a slider is held in the Cameras panel; let go and try again")
         cam, name = self._find_shot(shot, camera)
-        index = self._cameras.index(cam)
+        index = next(i for i, known in enumerate(self._cameras) if known is cam)
         if index == self.camera_combo.currentIndex():
             self.reload()
         else:
@@ -409,6 +417,9 @@ class CamerasPanel(Panel):
         cam = self.camera()
         if cam is None or not self._axes:
             return
+        # Read the values before the dialogs: they run the event loop, and a
+        # `benchhud camera shot` arriving meanwhile can move or switch cameras.
+        values = {axis: self.sliders[axis].value() for axis in self._axes}
         name = self._ask_text("Save shot", "Name this shot (e.g. Face, Desk, Reflow):", "")
         name = (name or "").strip()
         if not name:
@@ -417,7 +428,10 @@ class CamerasPanel(Panel):
             "Replace shot", f"Replace the saved shot “{name}”?"
         ):
             return
-        cam.shots[name] = {axis: self.sliders[axis].value() for axis in self._axes}
+        if self.camera() is not cam:
+            self.status.setText(f"Didn't save “{name}”: the panel moved to another camera.")
+            return
+        cam.shots[name] = values
         self._fill_shots(select=name)
 
     def delete_shot(self) -> None:

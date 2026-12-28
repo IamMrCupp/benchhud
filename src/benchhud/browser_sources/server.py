@@ -394,6 +394,13 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(
                 HTTPStatus.SERVICE_UNAVAILABLE, {"error": "benchhud didn't answer in time"}
             )
+        except Exception:
+            # Without this the connection just drops, and the CLI says the app
+            # isn't running when it is.
+            log.exception("control command %s %s failed", method, path)
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "benchhud hit an error; see its log"}
+            )
         else:
             self._send_json(HTTPStatus.OK, reply)
 

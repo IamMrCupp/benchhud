@@ -217,7 +217,7 @@ class FakeCameras:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str | None]] = []
-        self.fail: CommandFailed | None = None
+        self.fail: Exception | None = None
 
     def list_cameras(self) -> dict:
         return {
@@ -513,3 +513,118 @@ def test_the_window_turns_a_camera_that_will_not_move_into_a_409(window) -> None
         w._control_go_to_shot("Reflow", None)
     assert caught.value.status == 409
     assert "Can't reach PIXY" in str(caught.value)
+
+
+# --- review follow-ups ---------------------------------------------------------
+
+
+def _panel_asking(qtbot, cameras, fakes, ask_text):
+    from benchhud.shell.panels.cameras import CamerasPanel
+
+    panel = CamerasPanel(
+        cameras,
+        controls_factory=lambda device: fakes[device].controls_for(device),
+        ask_text=ask_text,
+        confirm=lambda *_: True,
+        platform="linux",
+    )
+    qtbot.addWidget(panel)
+    return panel
+
+
+def test_a_shot_command_during_the_save_dialog_saves_nothing_wrong(qtbot) -> None:
+    """The dialog runs the event loop: a command can switch cameras under it."""
+    pixy, tiny = FakeCamera(PIXY), FakeCamera(TINY2)
+    cams = [
+        CameraConfig("PIXY", "/dev/pixy"),
+        CameraConfig("Overhead", "/dev/tiny", shots={"Wide": {"zoom": 30, "pan": 36000}}),
+    ]
+    fakes = {"/dev/pixy": pixy, "/dev/tiny": tiny}
+
+    def ask(*_args):
+        panel.apply_shot("Wide")  # a Stream Deck key, mid-dialog
+        return "Desk"
+
+    panel = _panel_asking(qtbot, cams, fakes, ask)
+    panel.save_shot()
+
+    assert cams[0].shots == {}
+    assert "Didn't save “Desk”" in panel.status.text()
+
+
+def test_a_shot_command_on_the_same_camera_saves_what_was_there_before(qtbot) -> None:
+    pixy = FakeCamera(PIXY)
+    pixy.values[PAN_ABSOLUTE] = 7200
+    cams = [CameraConfig("PIXY", "/dev/pixy", shots={"Reflow": {"pan": 72000}})]
+
+    def ask(*_args):
+        panel.apply_shot("Reflow")
+        return "Face"
+
+    panel = _panel_asking(qtbot, cams, {"/dev/pixy": pixy}, ask)
+    panel.save_shot()
+
+    assert cams[0].shots["Face"]["pan"] == 7200
+
+
+def test_a_held_slider_refuses_the_shot(qtbot) -> None:
+    panel, _cameras, pixy, tiny = _bench(qtbot)
+    panel.sliders["zoom"].setSliderDown(True)
+
+    with pytest.raises(ShotFailed, match="a slider is held"):
+        panel.apply_shot("Reflow")
+    assert pixy.writes == tiny.writes == []
+
+
+def test_the_exact_spelling_wins_across_cameras(qtbot) -> None:
+    panel, cameras, _pixy, tiny = _bench(qtbot)
+    cameras[0].shots["face"] = {"zoom": 10}
+
+    assert panel.apply_shot("Face")["camera"] == "PIXY"
+    assert tiny.writes == []
+    assert panel.apply_shot("face")["camera"] == "Overhead"
+    with pytest.raises(ShotFailed, match="more than one camera"):
+        panel.apply_shot("FACE")
+
+
+def test_two_cameras_with_one_name_are_told_apart_by_device(qtbot) -> None:
+    left, right = FakeCamera(PIXY), FakeCamera(PIXY)
+    cams = [
+        CameraConfig("EMEET PIXY", "/dev/left", shots={"Face": {"pan": 3600}}),
+        CameraConfig("EMEET PIXY", "/dev/right", shots={"Face": {"pan": 7200}}),
+    ]
+    panel = _panel(qtbot, cams, {"/dev/left": left, "/dev/right": right})
+
+    with pytest.raises(ShotFailed, match="its device from `list --json`"):
+        panel.apply_shot("Face", camera="EMEET PIXY")
+    panel.apply_shot("Face", camera="/dev/right")
+    assert right.values[PAN_ABSOLUTE] == 7200
+    assert left.writes == []
+    assert panel.camera() is cams[1]
+
+
+def test_an_unexpected_error_is_a_500_not_a_dropped_connection(served, caplog) -> None:
+    cams, server, control, _ = served
+    cams.fail = RuntimeError("Internal C++ object already deleted")
+    with caplog.at_level("ERROR"):
+        status, data = _request(
+            server, "POST", "/control/cameras/shot", token=control.token, body={"shot": "Face"}
+        )
+    assert status == 500
+    assert json.loads(data) == {"error": "benchhud hit an error; see its log"}
+    assert "control command POST /control/cameras/shot failed" in caplog.text
+    assert control.token not in caplog.text
+
+
+def test_cli_against_an_app_without_the_command_says_restart_it(tmp_path, capsys) -> None:
+    control = _no_jobs()
+    server = BrowserSourceServer(TopicHub(), 0, jobs=control)
+    server.start()
+    try:
+        control_file = tmp_path / "control.json"
+        write_control_file(control_file, server.port, control.token)
+        assert cli_camera.main(["shot", "Face"], control_file) == 1
+    finally:
+        server.stop()
+    err = capsys.readouterr().err
+    assert "started before an upgrade, so restart it" in err

@@ -73,7 +73,10 @@ def main(argv: Sequence[str], control_file: Path | None = None) -> int:
         description="Move a camera to a shot saved in the Cameras panel, as its Go button does.",
     )
     shot_p.add_argument("shot", nargs="+", help="the shot's name; no quotes needed")
-    shot_p.add_argument("--camera", help="the camera's name, when more than one has this shot")
+    shot_p.add_argument(
+        "--camera",
+        help="the camera's name or device path, when more than one has this shot",
+    )
 
     args = parser.parse_args(list(argv))
     path = control_file or default_control_path()
