@@ -121,8 +121,19 @@ def installed(tmp_path_factory) -> tuple[Path, str, str]:
         timeout=900,
     )  # fmt: skip
     assert done.returncode in (0, 3010), _tail(log)
-    exe = update_windows.per_user_root() / "benchhud" / "benchhud.exe"
-    assert exe.is_file(), f"no per-user install at {exe}"
+
+    # Briefcase may nest it under the author's name (use_full_install_path), so look
+    # one and two folders down, where it puts it either way.
+    def look(root: Path) -> list[Path]:
+        return sorted([*root.glob("*/benchhud.exe"), *root.glob("*/*/benchhud.exe")])
+
+    found = look(update_windows.per_user_root())
+    machine = [p for key in ("PROGRAMFILES", "PROGRAMFILES(X86)") if os.environ.get(key)
+               for p in look(Path(os.environ[key]))]  # fmt: skip
+    print("per-user:", found, "for all users:", machine)
+    assert len(found) == 1, f"no single per-user install under {update_windows.per_user_root()}"
+    assert machine == [], "the previous release went in for all users"
+    exe = found[0]
     assert update_windows.running_exe(str(exe)) == exe
     assert _code_version(exe) == previous
     assert _installed_versions(winreg.HKEY_CURRENT_USER) == [previous]
