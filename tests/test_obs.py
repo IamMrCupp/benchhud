@@ -449,3 +449,74 @@ def test_preferences_keeps_and_edits_a_tools_scene(qtbot) -> None:
     dialog.accept()
     assert config.tools[0].scene == "Signals"
     assert config.obs.enabled and config.obs.auto_switch
+
+
+# --- is OBS on air? (before an update, #626) ----------------------------------
+
+
+def _answer(socket: _Socket, kind: str, active: object, *, ok: bool = True) -> None:
+    request = socket.requests(kind)[-1]
+    socket.say(
+        protocol.RESPONSE,
+        {
+            "requestType": kind,
+            "requestId": request["requestId"],
+            "requestStatus": {"result": ok, "code": 100 if ok else 604},
+            "responseData": {"outputActive": active},
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("stream", "record", "verdict"),
+    [(False, False, False), (True, False, True), (False, True, True), (True, True, True)],
+)
+def test_on_air_is_streaming_or_recording(qtbot, stream, record, verdict) -> None:
+    client, socket = _connect(qtbot)
+    got: list = []
+    client.query_on_air(got.append)
+    _answer(socket, "GetStreamStatus", stream)
+    _answer(socket, "GetRecordStatus", record)
+    assert got == [verdict]  # exactly once, even when the first answer settles it
+    client.stop()
+
+
+def test_a_refused_or_odd_answer_is_unknown(qtbot) -> None:
+    client, socket = _connect(qtbot)
+    got: list = []
+    client.query_on_air(got.append)
+    _answer(socket, "GetStreamStatus", False)
+    _answer(socket, "GetRecordStatus", False, ok=False)  # refused, whatever else it says
+    assert got == [None]
+
+    client.query_on_air(got.append)
+    _answer(socket, "GetStreamStatus", "no")
+    assert got == [None, None]
+    client.stop()
+
+
+def test_on_air_is_unknown_without_obs_or_without_an_answer(qtbot) -> None:
+    client = ObsClient("127.0.0.1", 4455, lambda: "", socket_factory=_Socket)
+    got: list = []
+    client.query_on_air(got.append)
+    assert got == [None]  # never connected
+
+    client, socket = _connect(qtbot)
+    client.query_on_air(got.append)
+    _answer(socket, "GetStreamStatus", False)
+    qtbot.waitUntil(lambda: len(got) == 2, timeout=5000)  # the record answer never came
+    assert got == [None, None]
+
+    client.query_on_air(got.append)
+    client.stop()  # a disconnect answers what's waiting
+    assert got == [None, None, None]
+
+
+def test_on_air_answers_dont_touch_the_scenes(qtbot) -> None:
+    client, socket = _connect(qtbot)
+    client.query_on_air(lambda _: None)
+    _answer(socket, "GetStreamStatus", False)
+    _answer(socket, "GetRecordStatus", False)
+    assert client.scene == "Overhead"
+    assert client.scenes == ["Logic Analyzer", "Overhead", "Scope"]
+    client.stop()

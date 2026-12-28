@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QProgressDialog,
     QTabBar,
     QWidget,
 )
@@ -180,6 +181,16 @@ from benchhud.terminal import TerminalHost, login_shell
 from benchhud.terminal.serial_session import OwonConsoleSession, SerialSession
 from benchhud.themes import load_themes, normalise_choice, themes_dir
 from benchhud.tickets import HttpTicketSource, NullTicketSource, TicketSource
+from benchhud.update_install import (
+    InstallCancelled,
+    Installer,
+    InstallError,
+    PreparedUpdate,
+    SafetyState,
+    blocking_reason,
+    caution,
+    platform_installer,
+)
 from benchhud.updates import UpdateResult, update_answer_html
 from benchhud.updates import check as check_for_update
 
@@ -325,6 +336,8 @@ THERMAL_RECOVERY_RESET_S = 60.0
 #: The first update check waits this long after start, then they come this far apart (#560).
 UPDATE_FIRST_CHECK_MS = 60_000
 UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+#: How long the safety check before an update waits for OBS and the supply (#626).
+INSTALL_SAFETY_TIMEOUT_MS = 5000
 
 
 def largest_screen(screens):
@@ -381,6 +394,12 @@ class MainWindow(QMainWindow):
     _job_command = Signal(object, object)
     #: An update check's answer (an UpdateResult), from its thread to this one (#560).
     _update_checked = Signal(object)
+    #: Installing an update (#626): bytes so far and in all, from the download thread.
+    _install_progress = Signal(int, int)
+    #: The download thread's outcome: a PreparedUpdate, or the exception that stopped it.
+    _install_prepared = Signal(object)
+    #: The supply's answer to "is the output on?" (a Future), and the check it's for.
+    _install_supply_checked = Signal(object, object)
 
     def __init__(
         self,
@@ -441,6 +460,21 @@ class MainWindow(QMainWindow):
         #: The Help → Check for updates answer last shown (kept for tests).
         self.update_box: QMessageBox | None = None
         self._update_checked.connect(self._on_update_checked)
+        #: Replaces the running benchhud with a release, or None where it doesn't (#626).
+        self.update_installer: Installer | None = platform_installer()
+        #: Quits for the install's swap (a seam so tests don't quit).
+        self.quit_for_update: Callable[[], None] = self._quit_for_update
+        self._installing = False
+        self._install_cancel = threading.Event()
+        #: A checked download waiting for the second yes; discarded if benchhud quits.
+        self._pending_update: PreparedUpdate | None = None
+        #: The install's dialogs, newest last (kept for tests).
+        self.install_box: QMessageBox | None = None
+        self.install_progress: QProgressDialog | None = None
+        self.update_install_button = None
+        self._install_progress.connect(self._on_install_progress)
+        self._install_prepared.connect(self._on_install_prepared)
+        self._install_supply_checked.connect(self._on_install_supply_checked)
         self._thermal_recovery: RecoveryDevice | None = None
         self._thermal_device: str | None = None
         self._last_temps = None
@@ -1589,10 +1623,15 @@ class MainWindow(QMainWindow):
             return
         url, latest = html.escape(result.url), html.escape(result.latest or "", quote=False)
         self.update_label.setText(f'<a href="{url}">benchhud {latest} is out</a>')
-        self.update_label.setToolTip(
-            f"This is {result.current}. Install it with {result.how}; "
-            "benchhud doesn't install anything itself."
-        )
+        installer = self.update_installer
+        if self._installable(result) and installer is not None and installer.refusal() is None:
+            tip = f"This is {result.current}. Help → Check for updates can install it."
+        else:
+            tip = (
+                f"This is {result.current}. Install it with {result.how}; "
+                "benchhud doesn't install anything itself."
+            )
+        self.update_label.setToolTip(tip)
         self.update_label.show()
 
     def _show_update_answer(self, result: UpdateResult) -> QMessageBox:
@@ -1604,9 +1643,257 @@ class MainWindow(QMainWindow):
         box.setWindowTitle("Check for updates")
         box.setTextFormat(Qt.TextFormat.RichText)
         box.setIcon(QMessageBox.Icon.Information)
-        box.setText(update_answer_html(result))
+        self.update_install_button = None
+        installer = self.update_installer
+        reason = installer.refusal() if self._installable(result) and installer else None
+        can_install = self._installable(result) and reason is None and not self._installing
+        text = update_answer_html(result, can_install=can_install)
+        if self._installable(result) and installer is not None:
+            if can_install:
+                version = result.latest or ""
+                button = box.addButton("Install and relaunch…", QMessageBox.ButtonRole.AcceptRole)
+                button.clicked.connect(lambda: self.start_update_install(version))
+                box.addButton(QMessageBox.StandardButton.Close)
+                self.update_install_button = button
+            elif reason is not None and installer.show_refusal():
+                text += f"<p>{html.escape(reason, quote=False)}</p>"
+        box.setText(text)
         box.show()
         return box
+
+    def _installable(self, result: UpdateResult) -> bool:
+        """A release this platform's installer could put in place of this copy."""
+        return result.available and result.via == "github" and self.update_installer is not None
+
+    # --- installing an update (#626, part of #224) -----------------------
+    #
+    # Two yeses: one before downloading, one after the download is checked and
+    # before anything is replaced. Before each, it has to be safe to stop the
+    # HUD (update_install.blocking_reason): not streaming or recording, and the
+    # supply output off, since quitting drops the rail.
+
+    def start_update_install(self, version: str) -> None:
+        """Install ``version``: check it's safe, ask, download, check, ask, swap."""
+        if self._installing or self.update_installer is None or not version:
+            return
+        self._installing = True
+        self._check_install_safety(lambda state: self._ask_to_download(version, state))
+
+    def _check_install_safety(self, then: Callable[[SafetyState], None]) -> None:
+        """Find out whether it's safe to stop the HUD; ``then`` gets the answer once."""
+        check = _SafetyCheck(then)
+        obs = self._obs
+        if obs is not None and obs.connected:
+            check.obs_connected = True
+            obs.query_on_air(check.set_on_air)
+        else:
+            check.set_on_air(None)
+        session = self._instrument_session
+        if session is None or not session.is_running:
+            check.set_supply(False)  # nothing connected, so no rail to drop
+        else:
+            future = session.submit(lambda driver: driver.output_is_on())
+            future.add_done_callback(lambda f: self._install_supply_checked.emit(f, check))
+        # A child timer, so it goes with the window; expire is a no-op once answered.
+        # A lambda, not the bound method: PySide holds bound methods weakly, and
+        # nothing else may be holding the check by then.
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.timeout.connect(lambda: check.expire())
+        timer.timeout.connect(timer.deleteLater)
+        timer.start(INSTALL_SAFETY_TIMEOUT_MS)
+
+    def _on_install_supply_checked(self, future, check: _SafetyCheck) -> None:
+        try:
+            check.set_supply(bool(future.result()))
+        except Exception as exc:
+            log.info("update: the supply didn't say whether its output is on: %s", exc)
+            check.set_supply(None)
+
+    def _install_box(self, icon, title: str, text: str) -> QMessageBox:
+        if self.install_box is not None:
+            self.install_box.close()
+            self.install_box.deleteLater()
+        box = QMessageBox(self)
+        box.setWindowTitle(title)
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setIcon(icon)
+        box.setText(text)
+        self.install_box = box
+        return box
+
+    def _install_stopped(self, message: str) -> None:
+        """Say why the update stopped; nothing was replaced."""
+        self._installing = False
+        box = self._install_box(
+            QMessageBox.Icon.Warning,
+            "Update not installed",
+            f"<p>{html.escape(message, quote=False)}</p><p>Nothing was replaced.</p>",
+        )
+        box.show()
+
+    def _ask_to_download(self, version: str, state: SafetyState) -> None:
+        reason = blocking_reason(state)
+        if reason is not None:
+            self._install_stopped(reason)
+            return
+        suffix = self.update_installer.suffix if self.update_installer else ""
+        warn = caution(state)
+        text = (
+            f"<h3>Install benchhud {html.escape(version, quote=False)}?</h3>"
+            f"<p>benchhud downloads the release's {suffix} from GitHub and checks it."
+            " Nothing is replaced until you say yes again.</p>"
+        )
+        if warn:
+            text += f"<p><b>{html.escape(warn, quote=False)}</b></p>"
+        box = self._install_box(QMessageBox.Icon.Question, "Install update", text)
+        go = box.addButton("Download and check", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.buttonClicked.connect(
+            lambda b: self._start_install_download(version) if b is go else self._install_done()
+        )
+        box.show()
+
+    def _install_done(self) -> None:
+        self._installing = False
+
+    def _start_install_download(self, version: str) -> None:
+        self._install_cancel.clear()
+        progress = QProgressDialog(f"Downloading benchhud {version}…", "Cancel", 0, 100, self)
+        progress.setWindowTitle("Install update")
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.canceled.connect(self._install_cancel.set)
+        progress.show()
+        self.install_progress = progress
+        installer = self.update_installer
+        threading.Thread(
+            target=self._run_install_download, args=(installer, version), daemon=True
+        ).start()
+
+    def _run_install_download(self, installer: Installer, version: str) -> None:
+        """Download, stage and check. Off the GUI thread: it's hundreds of MB."""
+        try:
+            outcome: object = installer.prepare(
+                version,
+                progress=lambda done, total: self._install_progress.emit(done, total),
+                cancelled=self._install_cancel.is_set,
+            )
+        except Exception as exc:
+            outcome = exc
+        with contextlib.suppress(RuntimeError):  # the window closed meanwhile
+            self._install_prepared.emit(outcome)
+
+    def _on_install_progress(self, done: int, total: int) -> None:
+        progress = self.install_progress
+        if progress is None:
+            return
+        if total <= 0 or done >= total:
+            progress.setRange(0, 0)  # busy: copying and checking the app
+            progress.setLabelText("Checking the download…")
+        else:
+            progress.setValue(int(done * 100 / total))
+            progress.setLabelText(f"Downloading… {done / 1e6:.0f} of {total / 1e6:.0f} MB")
+
+    def _on_install_prepared(self, outcome: object) -> None:
+        cancelled = self._install_cancel.is_set()  # before closing: closing emits canceled
+        if self.install_progress is not None:
+            self.install_progress.canceled.disconnect()
+            self.install_progress.close()
+            self.install_progress.deleteLater()
+            self.install_progress = None
+        if isinstance(outcome, InstallCancelled):
+            self._installing = False
+            return
+        if cancelled:
+            # Cancelled while it copied or checked the app, after the download loop.
+            if not isinstance(outcome, BaseException):
+                outcome.discard()  # type: ignore[attr-defined]
+            self._installing = False
+            return
+        if isinstance(outcome, InstallError):
+            self._install_stopped(f"benchhud couldn't install the update: {outcome}")
+            return
+        if isinstance(outcome, BaseException):
+            log.error("update install failed", exc_info=outcome)
+            self._install_stopped(f"benchhud couldn't install the update: {outcome!r}")
+            return
+        prepared: PreparedUpdate = outcome  # type: ignore[assignment]
+        self._pending_update = prepared
+        self._check_install_safety(lambda state: self._ask_to_replace(prepared, state))
+
+    def _drop_pending(self, prepared: PreparedUpdate) -> None:
+        prepared.discard()
+        if self._pending_update is prepared:
+            self._pending_update = None
+
+    def _ask_to_replace(self, prepared: PreparedUpdate, state: SafetyState) -> None:
+        reason = blocking_reason(state)
+        if reason is not None:
+            self._drop_pending(prepared)
+            self._install_stopped(reason)
+            return
+        version = html.escape(prepared.version, quote=False)
+        checks = "".join(f"<li>{html.escape(c, quote=False)}</li>" for c in prepared.checks)
+        text = (
+            f"<h3>benchhud {version} is downloaded and checked</h3><ul>{checks}</ul>"
+            f"<p>Replace benchhud {html.escape(__version__, quote=False)} with it? benchhud"
+            " quits now, and the new one opens once it's in place.</p>"
+        )
+        warn = caution(state)
+        if warn:
+            text += f"<p><b>{html.escape(warn, quote=False)}</b></p>"
+        box = self._install_box(QMessageBox.Icon.Question, "Install update", text)
+        go = box.addButton("Quit and install", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+
+        def answered(button) -> None:
+            if button is not go:
+                self._drop_pending(prepared)
+                self._installing = False
+                return
+            # The box doesn't block the HUD: a stream or the supply output may
+            # have started while it was open. Ask again, right before quitting.
+            self._check_install_safety(lambda now: self._replace_if_safe(prepared, now))
+
+        box.buttonClicked.connect(answered)
+        box.show()
+
+    def _replace_if_safe(self, prepared: PreparedUpdate, state: SafetyState) -> None:
+        reason = blocking_reason(state)
+        if reason is not None:
+            self._drop_pending(prepared)
+            self._install_stopped(reason)
+            return
+        self._replace_and_quit(prepared)
+
+    def _replace_and_quit(self, prepared: PreparedUpdate) -> None:
+        installer = self.update_installer
+        try:
+            if installer is None:
+                raise InstallError("this platform has no installer")
+            installer.launch(prepared)
+        except (InstallError, OSError) as exc:
+            self._drop_pending(prepared)
+            self._install_stopped(f"benchhud couldn't start the install: {exc}")
+            return
+        self._pending_update = None  # the helper owns it now
+        log.info("update: quitting so %s can be swapped in", prepared.version)
+        self.quit_for_update()
+
+    def _abandon_update(self) -> None:
+        """At quit: stop a download in progress and drop a checked one nobody said yes to."""
+        self._install_cancel.set()
+        pending, self._pending_update = self._pending_update, None
+        if pending is not None:
+            pending.discard()
+
+    def _quit_for_update(self) -> None:
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def _scan_cameras(self) -> list[CameraDevice]:
         """Current camera list; a scanner blowing up must not stop the preview."""
@@ -3026,7 +3313,48 @@ class MainWindow(QMainWindow):
         self.stop_obs()
         self.stop_terminal()
         self.stop_update_checks()
+        self._abandon_update()
         self.persist_into_config()
         if self._on_persist is not None:
             self._on_persist(self._config)
         super().closeEvent(event)
+
+
+class _SafetyCheck:
+    """Collects OBS's and the supply's answers before an update; reports once (#626).
+
+    Whatever hasn't answered by :meth:`expire` stays None, which
+    :func:`~benchhud.update_install.blocking_reason` treats as a no.
+    """
+
+    _UNSET = object()
+
+    def __init__(self, then: Callable[[SafetyState], None]) -> None:
+        self._then = then
+        self.obs_connected = False
+        self._on_air: object = self._UNSET
+        self._supply: object = self._UNSET
+        self._done = False
+
+    def set_on_air(self, value: bool | None) -> None:
+        if self._on_air is self._UNSET:
+            self._on_air = value
+        self._maybe_finish()
+
+    def set_supply(self, value: bool | None) -> None:
+        if self._supply is self._UNSET:
+            self._supply = value
+        self._maybe_finish()
+
+    def expire(self) -> None:
+        if self._on_air is self._UNSET:
+            self._on_air = None
+        if self._supply is self._UNSET:
+            self._supply = None
+        self._maybe_finish()
+
+    def _maybe_finish(self) -> None:
+        if self._done or self._UNSET in (self._on_air, self._supply):
+            return
+        self._done = True
+        self._then(SafetyState(self._on_air, self._supply, self.obs_connected))  # type: ignore[arg-type]
