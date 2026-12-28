@@ -59,5 +59,5 @@ def thermal_frame(
     Scaled up before the bar is drawn — at the sensor's 256x192 it's too small
     to label, and the bar should be crisp, not upscaled.
     """
-    heat = fit_frame(colorize(temps, tmin, tmax, colormap), size)
-    return draw_scale_bar(heat, tmin, tmax, colormap) if scale_bar else heat
+    heat = fit_frame(colorize(temps, tmin, tmax, colormap), size)  # a new array either way
+    return draw_scale_bar(heat, tmin, tmax, colormap, copy=False) if scale_bar else heat

@@ -60,9 +60,21 @@ def colorize(
     """Map a °C array to a BGR heatmap over the range ``[tmin, tmax]``."""
     if tmax <= tmin:
         return np.zeros((*temps.shape, 3), dtype=np.uint8)
-    norm = np.clip((temps - tmin) / (tmax - tmin), 0.0, 1.0)
-    u8 = (norm * 255).astype(np.uint8)
-    return cv2.applyColorMap(u8, colormap)
+    tmin, tmax = float(tmin), float(tmax)
+    return cv2.applyColorMap(_palette_index(temps - tmin, tmax - tmin), colormap)
+
+
+def _palette_index(offset: np.ndarray, span: float) -> np.ndarray:
+    """``offset / span``, clipped to 0..1, as a 0..255 index into a colormap.
+
+    Works in ``offset``'s own buffer and overwrites it: one full-frame float
+    array per call where the expression form made four (#625). Same steps in
+    the same dtype, so the same index.
+    """
+    np.divide(offset, span, out=offset)
+    np.clip(offset, 0.0, 1.0, out=offset)
+    np.multiply(offset, 255, out=offset)
+    return offset.astype(np.uint8)
 
 
 def blend(base: np.ndarray, overlay: np.ndarray, alpha: float) -> np.ndarray:
@@ -230,13 +242,19 @@ def heat_blend(
     """
     if tmax <= tmin:
         return scope.copy()
-    weight = np.clip((temps - tmin) * (alpha / (tmax - tmin)), 0.0, alpha)
+    tmin, tmax, alpha = float(tmin), float(tmax), float(alpha)
+    # The weight and the colour both start from temps - tmin: work it out once,
+    # then reuse its buffer (#625). Two full-frame float arrays a frame, not eight.
+    offset = temps - tmin
+    weight = np.multiply(offset, alpha / (tmax - tmin))
+    np.clip(weight, 0.0, alpha, out=weight)
     weight = weight.astype(np.float32, copy=False)
-    heat = colorize(temps, tmin, tmax, colormap)
+    heat = cv2.applyColorMap(_palette_index(offset, tmax - tmin), colormap)
+    inverse = np.subtract(1.0, weight, out=offset if offset.dtype == weight.dtype else None)
     # One pass over uint8 pixels in OpenCV, not three float32 copies of the
     # frame in numpy: about 5x faster at 1080p (#348). Rounds where the old
     # blend truncated, so a pixel can differ by one level.
-    return cv2.blendLinear(np.ascontiguousarray(scope), heat, 1.0 - weight, weight)
+    return cv2.blendLinear(np.ascontiguousarray(scope), heat, inverse, weight)
 
 
 def _colormap_colour(fraction: float, colormap: int) -> tuple[int, int, int]:
@@ -272,9 +290,15 @@ def draw_outlines(
     return out
 
 
-def draw_scale_bar(frame: np.ndarray, tmin: float, tmax: float, colormap: int) -> np.ndarray:
-    """A small colour scale with its min and max, top left, so colours mean °C."""
-    out = frame.copy()
+def draw_scale_bar(
+    frame: np.ndarray, tmin: float, tmax: float, colormap: int, *, copy: bool = True
+) -> np.ndarray:
+    """A small colour scale with its min and max, top left, so colours mean °C.
+
+    Drawn on a copy, unless ``copy`` is false: then on ``frame`` itself, for a
+    caller whose frame is its own and only just made (#625).
+    """
+    out = frame.copy() if copy else frame
     height, width = frame.shape[:2]
     unit = max(1.0, width / 1280)
     bar_w, bar_h = round(14 * unit), round(120 * unit)
@@ -314,7 +338,7 @@ def side_by_side(
     interp = cv2.INTER_LINEAR if height > rows else cv2.INTER_AREA
     heat = cv2.resize(colorize(temps, tmin, tmax, colormap), (width, height), interpolation=interp)
     if scale_bar:
-        heat = draw_scale_bar(heat, tmin, tmax, colormap)
+        heat = draw_scale_bar(heat, tmin, tmax, colormap, copy=False)  # the resize's own
     return np.hstack([scope, heat])
 
 
@@ -340,7 +364,7 @@ def compose(
             scale_bar=settings.scale_bar,
         )
     dst_size = (scope.shape[1], scope.shape[0])
-    warped = transform.warp(temps.astype(np.float32), dst_size)
+    warped = transform.warp(temps.astype(np.float32, copy=False), dst_size)
     lo, hi = settings.tmin, settings.tmax
 
     if settings.mode is OverlayMode.BLEND:
@@ -364,4 +388,7 @@ def compose(
         return draw_marker(scope, x, y, f"{value:.1f}C", settings.marker_color)
     else:
         raise ValueError(f"unknown overlay mode: {settings.mode!r}")
-    return draw_scale_bar(out, lo, hi, settings.colormap) if settings.scale_bar else out
+    if not settings.scale_bar:
+        return out
+    # Every mode that gets here made ``out`` itself, so the bar can go on it.
+    return draw_scale_bar(out, lo, hi, settings.colormap, copy=False)
