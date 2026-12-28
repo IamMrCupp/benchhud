@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.41.2](https://github.com/IamMrCupp/benchhud/compare/v0.41.1...v0.41.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **overlay:** dash the power trace so it can't hide current at a steady voltage ([5004b94](https://github.com/IamMrCupp/benchhud/commit/5004b94492ad7f168ed69f0632b30167fa80667d))
+
+
+### Documentation
+
+* **obs:** scene controls work with Castwright ([22fccc6](https://github.com/IamMrCupp/benchhud/commit/22fccc6c9e319ce323d24bb9ca33b06773aba185))
+
 ## [0.41.1](https://github.com/IamMrCupp/benchhud/compare/v0.41.0...v0.41.1) (2026-12-24)
 
 
