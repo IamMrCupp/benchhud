@@ -20,6 +20,10 @@ _log = logging.getLogger(__name__)
 
 #: How long to wait before trying OBS again.
 RETRY_MS = 5000
+#: How long :meth:`ObsClient.query_on_air` waits for OBS's answers.
+ON_AIR_TIMEOUT_MS = 3000
+#: The requests that say whether OBS is sending anything out, and their answers.
+ON_AIR_REQUESTS = ("GetStreamStatus", "GetRecordStatus")
 
 
 def _make_socket() -> Any:
@@ -59,6 +63,8 @@ class ObsClient(QObject):
         self._retry.setInterval(RETRY_MS)
         self._retry.timeout.connect(self._open)
         self._closing = False
+        #: request id → (request type, the query it belongs to)
+        self._pending: dict[str, tuple[str, _OnAirQuery]] = {}
 
     # --- state ----------------------------------------------------------
 
@@ -111,6 +117,9 @@ class ObsClient(QObject):
         if not identified:
             self._scene = None
             self._scenes = []
+            pending, self._pending = self._pending, {}
+            for _, query in pending.values():
+                query.finish(None)
         _log.info("OBS %s", "connected" if identified else "disconnected")
         self.connected_changed.emit(identified)
 
@@ -129,9 +138,35 @@ class ObsClient(QObject):
         if self._identified:
             self._send("GetSceneList")
 
-    def _send(self, request_type: str, data: dict[str, Any] | None = None) -> None:
+    def query_on_air(self, answer: Callable[[bool | None], None]) -> None:
+        """Ask whether OBS is streaming or recording; ``answer`` gets the verdict once.
+
+        True when either is active, False when OBS says both are off, None when
+        it couldn't say: not connected, a request refused, or no answer within
+        :data:`ON_AIR_TIMEOUT_MS`. Used before an update (#224), where None
+        counts as a no.
+        """
+        query = _OnAirQuery(answer)
+        if not self._identified or self._socket is None:
+            query.finish(None)
+            return
+        for request_type in ON_AIR_REQUESTS:
+            self._pending[self._send(request_type)] = (request_type, query)
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.timeout.connect(lambda: self._expire(query))
+        timer.timeout.connect(timer.deleteLater)
+        timer.start(ON_AIR_TIMEOUT_MS)
+
+    def _expire(self, query: _OnAirQuery) -> None:
+        self._pending = {k: v for k, v in self._pending.items() if v[1] is not query}
+        query.finish(None)
+
+    def _send(self, request_type: str, data: dict[str, Any] | None = None) -> str:
         self._next_id += 1
-        self._socket.sendTextMessage(protocol.request(request_type, str(self._next_id), data))
+        request_id = str(self._next_id)
+        self._socket.sendTextMessage(protocol.request(request_type, request_id, data))
+        return request_id
 
     # --- messages -------------------------------------------------------
 
@@ -154,6 +189,13 @@ class ObsClient(QObject):
 
     def _on_response(self, data: dict[str, Any]) -> None:
         status = data.get("requestStatus") or {}
+        pending = self._pending.pop(str(data.get("requestId")), None)
+        if pending is not None:
+            request_type, query = pending
+            active = (data.get("responseData") or {}).get("outputActive")
+            ok = status.get("result", False) and isinstance(active, bool)
+            query.record(request_type, active if ok else None)
+            return
         if not status.get("result", False):
             _log.warning("OBS refused %s: %s", data.get("requestType"), status.get("comment", ""))
             return
@@ -181,3 +223,26 @@ class ObsClient(QObject):
         if isinstance(name, str) and name and name != self._scene:
             self._scene = name
             self.scene_changed.emit(name)
+
+
+class _OnAirQuery:
+    """One :meth:`ObsClient.query_on_air`: collects both answers, reports once."""
+
+    def __init__(self, answer: Callable[[bool | None], None]) -> None:
+        self._answer = answer
+        self._got: dict[str, bool | None] = {}
+        self._done = False
+
+    def record(self, request_type: str, active: bool | None) -> None:
+        self._got[request_type] = active
+        if active is None:
+            self.finish(None)
+        elif active:
+            self.finish(True)
+        elif len(self._got) == len(ON_AIR_REQUESTS):
+            self.finish(False)
+
+    def finish(self, verdict: bool | None) -> None:
+        if not self._done:
+            self._done = True
+            self._answer(verdict)

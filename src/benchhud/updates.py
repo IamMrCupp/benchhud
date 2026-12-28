@@ -218,8 +218,12 @@ def check(
         return UpdateResult(current, None, "github", str(exc) or type(exc).__name__)
 
 
-def update_answer_html(result: UpdateResult) -> str:
-    """What Help → Check for updates says about ``result``, as rich text."""
+def update_answer_html(result: UpdateResult, *, can_install: bool = False) -> str:
+    """What Help → Check for updates says about ``result``, as rich text.
+
+    ``can_install`` says this copy can replace itself (#626), so the answer
+    points at its Install button instead of saying benchhud installs nothing.
+    """
     current = html.escape(result.current, quote=False)
     releases = f'<a href="{html.escape(result.url)}">release notes and downloads</a>'
     if result.error is not None:
@@ -229,6 +233,13 @@ def update_answer_html(result: UpdateResult) -> str:
             " has the newest one.</p>"
         )
     latest = html.escape(result.latest or "", quote=False)
+    if result.available and can_install:
+        return (
+            f"<h3>benchhud {latest} is out</h3>"
+            f"<p>This is {current}. <b>Install and relaunch</b> downloads it, checks it's"
+            " ours, and asks again before replacing anything.</p>"
+            f"<p>{releases}</p>"
+        )
     if result.available:
         how = html.escape(result.how, quote=False)
         where = " apt has it." if result.via == "apt" else ""

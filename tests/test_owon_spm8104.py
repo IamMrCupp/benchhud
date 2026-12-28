@@ -239,3 +239,19 @@ def test_an_unreadable_read_back_is_a_failure(make_fake_serial) -> None:
     owon = from_serial_port(make_fake_serial({}), control_enabled=True)
     with pytest.raises(SetpointNotAppliedError, match="reads nothing"):
         owon.apply_voltage(5.0)
+
+
+def test_output_state_is_read_without_control(fake_owon_serial) -> None:
+    """Asked before an update replaces benchhud (#626): a read, so no control gate."""
+    assert from_serial_port(fake_owon_serial, control_enabled=True).output_is_on() is False
+    on = from_serial_port(fake_owon_serial, control_enabled=True)
+    on.apply_output(True)
+    assert from_serial_port(fake_owon_serial, control_enabled=False).output_is_on() is True
+
+
+def test_an_odd_output_answer_is_not_read_as_off(make_fake_serial) -> None:
+    owon = from_serial_port(make_fake_serial({"OUTP?": "1"}))
+    with pytest.raises(ValueError, match="answered 1"):
+        owon.output_is_on()
+    with pytest.raises(ValueError, match="answered nothing"):
+        from_serial_port(make_fake_serial({})).output_is_on()

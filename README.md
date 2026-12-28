@@ -246,12 +246,19 @@ you to open each menu-bar app once from Applications, then run it again.
 Nothing here needs it. See [bench-suite](https://github.com/IamMrCupp/bench-suite#on-a-mac).
 
 **Updates.** benchhud tells you when a newer release is out: a link on the
-right of the status bar, and Help → Check for updates whenever you ask. It only
-tells you. Installing stays with `apt upgrade`, `brew upgrade` or the
-installer, so nothing changes under a live stream. With the bench apt repo it
-reads apt's own lists and never goes online. Everywhere else it asks github.com
-where the latest release is. `[updates] check = false` in the config stops the
-automatic check.
+right of the status bar, and Help → Check for updates whenever you ask. With
+the bench apt repo it reads apt's own lists and never goes online. Everywhere
+else it asks github.com where the latest release is. `[updates] check = false`
+in the config stops the automatic check.
+
+On Linux and with Homebrew it only tells you — installing stays with
+`apt upgrade` or `brew upgrade`. A Mac copy you dragged into Applications
+yourself gets **Install and relaunch** in that answer: it downloads the
+release's `.dmg`, checks it against GitHub's sha256, checks the app inside is
+signed with the same Developer ID as the running one and notarized by Apple,
+then asks again before quitting and swapping it in. It won't start while OBS is
+streaming or recording, or with the supply output on — quitting drops the rail.
+The camera grant carries over.
 
 **From source (any OS).** `uv run benchhud`; see *Development* below.
 
