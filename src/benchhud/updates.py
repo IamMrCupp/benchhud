@@ -236,8 +236,8 @@ def update_answer_html(result: UpdateResult, *, can_install: bool = False) -> st
     if result.available and can_install:
         return (
             f"<h3>benchhud {latest} is out</h3>"
-            f"<p>This is {current}. <b>Install and relaunch</b> downloads it, checks it's"
-            " ours, and asks again before replacing anything.</p>"
+            f"<p>This is {current}. <b>Install and relaunch</b> downloads it, checks it"
+            " against GitHub, and asks again before replacing anything.</p>"
             f"<p>{releases}</p>"
         )
     if result.available:

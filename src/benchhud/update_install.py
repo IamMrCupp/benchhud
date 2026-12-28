@@ -84,10 +84,15 @@ def platform_installer(platform: str | None = None) -> Installer | None:
 
     Linux stays on apt, which benchhud never runs (#224).
     """
-    if (platform or sys.platform) == "darwin":
+    platform = platform or sys.platform
+    if platform == "darwin":
         from benchhud.update_macos import MacInstaller
 
         return MacInstaller()
+    if platform == "win32":
+        from benchhud.update_windows import WindowsInstaller
+
+        return WindowsInstaller()
     return None
 
 

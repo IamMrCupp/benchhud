@@ -197,7 +197,7 @@ def test_without_obs_the_person_is_asked_to_check() -> None:
     assert caution(SafetyState(False, False, obs_connected=True)) is None
 
 
-def test_only_macos_has_an_installer_so_far() -> None:
+def test_linux_stays_on_apt() -> None:
     assert update_install.platform_installer("linux") is None
-    assert update_install.platform_installer("win32") is None
-    assert update_install.platform_installer("darwin") is not None
+    assert type(update_install.platform_installer("darwin")).__name__ == "MacInstaller"
+    assert type(update_install.platform_installer("win32")).__name__ == "WindowsInstaller"

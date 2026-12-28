@@ -1741,7 +1741,7 @@ class MainWindow(QMainWindow):
         warn = caution(state)
         text = (
             f"<h3>Install benchhud {html.escape(version, quote=False)}?</h3>"
-            f"<p>benchhud downloads the release's {suffix} from GitHub and checks it's ours."
+            f"<p>benchhud downloads the release's {suffix} from GitHub and checks it."
             " Nothing is replaced until you say yes again.</p>"
         )
         if warn:
@@ -1839,7 +1839,7 @@ class MainWindow(QMainWindow):
         text = (
             f"<h3>benchhud {version} is downloaded and checked</h3><ul>{checks}</ul>"
             f"<p>Replace benchhud {html.escape(__version__, quote=False)} with it? benchhud"
-            " quits now, and the new one opens a few seconds later.</p>"
+            " quits now, and the new one opens once it's in place.</p>"
         )
         warn = caution(state)
         if warn:
