@@ -52,8 +52,13 @@ class JobCommandError(Exception):
     """The command didn't happen; the message says why."""
 
 
-def _call(control_file: Path, method: str, path: str, body: dict | None = None) -> dict[str, Any]:
-    """One request to the running app. Raises :class:`JobCommandError` on any failure."""
+def call_app(
+    control_file: Path, method: str, path: str, body: dict | None = None
+) -> dict[str, Any]:
+    """One request to the running app. Raises :class:`JobCommandError` on any failure.
+
+    ``benchhud camera`` (#330) goes through here as well.
+    """
     found = read_control_file(control_file)
     if found is None:
         raise JobCommandError(NOT_RUNNING)
@@ -158,14 +163,14 @@ def main(argv: Sequence[str], control_file: Path | None = None) -> int:
     path = control_file or default_control_path()
     try:
         if args.command == "list":
-            reply = _call(path, "GET", "/control/jobs")
+            reply = call_app(path, "GET", "/control/jobs")
         elif args.command == "new":
             fields = {**_fields(args), "device": " ".join(args.device)}
-            reply = _call(path, "POST", "/control/jobs", fields)
+            reply = call_app(path, "POST", "/control/jobs", fields)
         elif args.command == "set":
-            reply = _call(path, "POST", "/control/jobs/set", {"id": args.id, **_fields(args)})
+            reply = call_app(path, "POST", "/control/jobs/set", {"id": args.id, **_fields(args)})
         else:
-            reply = _call(path, "POST", "/control/jobs/select", {"id": args.id})
+            reply = call_app(path, "POST", "/control/jobs/select", {"id": args.id})
     except JobCommandError as exc:
         print(f"benchhud job: {exc}", file=sys.stderr)
         return EXIT_FAILED

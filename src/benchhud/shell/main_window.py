@@ -59,6 +59,7 @@ from benchhud.boards.opener import open_board, open_schematic
 from benchhud.boards.worklist import boards_to_source
 from benchhud.browser_sources import BrowserSourceServer, TopicHub
 from benchhud.browser_sources.control import (
+    CommandFailed,
     JobControl,
     remove_control_file,
     write_control_file,
@@ -154,7 +155,7 @@ from benchhud.shell.dock_groups import (
 )
 from benchhud.shell.icon import app_icon
 from benchhud.shell.panel_manager import PanelManager
-from benchhud.shell.panels.cameras import CamerasPanel
+from benchhud.shell.panels.cameras import CamerasPanel, ShotFailed, ShotNotFound
 from benchhud.shell.panels.capture import CapturePanel
 from benchhud.shell.panels.chip import ChipPanel
 from benchhud.shell.panels.controls import ControlsPanel
@@ -2717,7 +2718,7 @@ class MainWindow(QMainWindow):
     # --- job control (#433) ---------------------------------------------------
 
     def _make_job_control(self) -> JobControl | None:
-        """The hooks behind ``benchhud job …``, with a token that's new every start."""
+        """Hooks behind ``benchhud job …`` and ``benchhud camera …``; a new token every start."""
         if self._control_file is None:
             return None
         return JobControl(
@@ -2726,6 +2727,10 @@ class MainWindow(QMainWindow):
             select_job=lambda job_id: self._on_gui_thread(lambda: self._control_select(job_id)),
             update_job=lambda job_id, fields: self._on_gui_thread(
                 lambda: self._control_set(job_id, fields)
+            ),
+            list_cameras=lambda: self._on_gui_thread(self.cameras_panel.cameras_payload),
+            go_to_shot=lambda shot, camera: self._on_gui_thread(
+                lambda: self._control_go_to_shot(shot, camera)
             ),
         )
 
@@ -2796,6 +2801,15 @@ class MainWindow(QMainWindow):
             self.jobs_panel.refresh_jobs()
             self.jobs_panel.select_job(job_id)
         return job_reply(job, self.jobs_panel.selected_job_id())
+
+    def _control_go_to_shot(self, shot: str, camera: str | None) -> dict[str, Any]:
+        """``benchhud camera shot`` (#330): the panel moves the camera and shows it."""
+        try:
+            return self.cameras_panel.apply_shot(shot, camera)
+        except ShotNotFound as exc:
+            raise CommandFailed(str(exc), status=404) from None
+        except ShotFailed as exc:
+            raise CommandFailed(str(exc)) from None
 
     def _make_now_playing(self) -> NowPlayingWatcher | None:
         """The now-playing banner's watcher (#251), when it's on and can work here."""

@@ -12,7 +12,7 @@ from benchhud import __version__
 
 #: First arguments that are a command, answered on the terminal with no window.
 COMMANDS = frozenset(
-    {"-V", "--version", "udev-rules", "kwin-rule", "config", "job", "virtual-camera"}
+    {"-V", "--version", "udev-rules", "kwin-rule", "config", "job", "camera", "virtual-camera"}
 )
 
 
@@ -69,6 +69,11 @@ def main(argv: list[str] | None = None) -> int:
         from benchhud.cli_job import main as job_main
 
         return job_main(argv[1:])
+    if argv and argv[0] == "camera":
+        # Go to a saved camera shot on the running app (#330). Qt-free too.
+        from benchhud.cli_camera import main as camera_main
+
+        return camera_main(argv[1:])
     if argv and argv[0] == "virtual-camera":
         # Register the Windows virtual camera (#124). Display-free as well.
         from benchhud.output.softcam_register import main as virtual_camera_main

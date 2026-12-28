@@ -312,6 +312,7 @@ auto_switch = false
 # Linux only. benchhud only moves the camera; OBS keeps the picture. The panel's
 # Add camera… fills this in. Shots are saved from the panel too: raw control
 # values (pan/tilt in arc-seconds, 3600 to a degree; zoom in the camera's units).
+# `benchhud camera shot Face` goes to one from a hotkey or a script.
 [[cameras]]
 name = "PIXY"
 device = "/dev/v4l/by-id/usb-EMEET_PIXY-video-index0"  # yours: ls /dev/v4l/by-id/

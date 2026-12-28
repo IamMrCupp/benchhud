@@ -25,6 +25,9 @@ never touches the GUI thread. Routes:
   request needs the run's token in an ``Authorization``
   header, and one that carries an ``Origin`` must carry this server's. Replies
   hold the job card's whitelisted fields only.
+* ``/control/cameras`` — camera shots for ``benchhud camera …`` (#330), behind
+  the same token. ``GET`` lists the cameras and their shot names, ``POST
+  /control/cameras/shot`` moves a camera to a saved shot.
 
 The data panels (:data:`PANELS`) and the terminal are switched separately: the
 server can run for the terminal alone, and then the panels 404. ``EventSource``
@@ -58,7 +61,7 @@ from importlib.resources import files
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
-from benchhud.browser_sources.control import JobControl, clean_fields
+from benchhud.browser_sources.control import CommandFailed, JobControl, clean_fields
 from benchhud.browser_sources.hub import TopicHub
 
 if TYPE_CHECKING:
@@ -220,6 +223,34 @@ class BrowserSourceServer:
         self._thread = None
 
 
+#: The longest camera or shot name ``camera shot`` takes. A name, not a paste.
+MAX_NAME_CHARS = 200
+
+
+def _name(body: dict, key: str) -> str:
+    """``body[key]`` as a stripped name; ``ValueError`` when it isn't one."""
+    value = body.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{key} must be a name")
+    value = value.strip()
+    if len(value) > MAX_NAME_CHARS:
+        raise ValueError(f"{key} is over {MAX_NAME_CHARS} characters")
+    return value
+
+
+def _shot_request(body: dict) -> tuple[str, str | None]:
+    """``(shot, camera or None)`` from a ``/control/cameras/shot`` body (#330).
+
+    Raises ``ValueError`` naming what's wrong: a field it doesn't take, a shot
+    that's missing, empty or not text, a camera that's given but isn't a name.
+    """
+    unknown = sorted(set(body) - {"shot", "camera"})
+    if unknown:
+        raise ValueError(f"can't take {', '.join(unknown)}; a shot takes shot and camera")
+    camera = None if body.get("camera") is None else _name(body, "camera")
+    return _name(body, "shot"), camera
+
+
 def _handler_for(hub: TopicHub, server: BrowserSourceServer) -> type[BaseHTTPRequestHandler]:
     class Handler(_Handler):
         pass
@@ -305,7 +336,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _control(self, method: str, path: str) -> None:
-        """Run one job command (#433). The Host check has already passed.
+        """Run one job or camera command (#433, #330). The Host check has already passed.
 
         The token is checked before the path, so a caller without it learns
         nothing about what's here. It's read from a header: the request line is
@@ -347,11 +378,18 @@ class _Handler(BaseHTTPRequestHandler):
                 if reply is None:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": f"no job #{job_id}"})
                     return
+            elif (method, path) == ("GET", "/control/cameras") and jobs.list_cameras:
+                reply = jobs.list_cameras()
+            elif (method, path) == ("POST", "/control/cameras/shot") and jobs.go_to_shot:
+                shot, camera = _shot_request(self._json_body())
+                reply = jobs.go_to_shot(shot, camera)
             else:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except CommandFailed as exc:
+            self._send_json(HTTPStatus(exc.status), {"error": str(exc)})
         except TimeoutError:
             self._send_json(
                 HTTPStatus.SERVICE_UNAVAILABLE, {"error": "benchhud didn't answer in time"}

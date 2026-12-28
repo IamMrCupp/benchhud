@@ -609,13 +609,32 @@ v4l2-ctl -d /dev/v4l/by-id/<camera> --list-ctrls | grep -E 'pan|tilt|zoom'
   at once.
 - benchhud only sends absolute positions, never "keep moving", so a crash can't
   leave a motor running to its end stop.
-- Turn the camera's own face tracking off before using shots, or it pulls the
-  framing back.
+- Turn the camera's own face tracking off before using shots. Tracking moves
+  the gimbal and zoom without the camera reporting it, so the sliders show the
+  last value *set*, not where it's pointing, and the next face in frame takes
+  the framing back.
 
-Not yet verified on the reference bench (#330): whether the EMEET PIXY zooms at
-4K (other PIXY tools report zoom only works below 4K), and whether its pan
-follows these controls while tracking is on. Network cameras such as the Mevo
-aren't covered here yet.
+### From a hotkey or a script
+
+`benchhud camera` goes to a saved shot on the HUD that's running, so a KDE
+shortcut, a Stream Deck key or a script can switch framing mid-job:
+
+```bash
+benchhud camera list                    # cameras and their shots; * is the one shown
+benchhud camera shot Reflow             # the one camera with a Reflow shot
+benchhud camera shot Face --camera PIXY # when more than one camera has it
+```
+
+Names match exactly, or failing that in any case. The panel follows: it shows
+the camera and the shot, and the sliders land where the camera went. It talks
+to the app over the same local server and token as `benchhud job` (see
+[JOBS.md](JOBS.md#from-a-terminal)), so it needs **Serve panels to OBS as
+Browser sources** on, and says so if the app isn't running.
+
+Checked on the reference bench (2026-12-28, #330), with the streaming app
+holding both cameras: the EMEET PIXY pans, tilts and zooms at 1280×720, and the
+OBSBOT Tiny 2 zooms. The scope, the capture card and the thermal camera report
+no pan, tilt or zoom. Zoom on the Mevo needs NDI and isn't covered here (#628).
 
 ## Troubleshooting
 

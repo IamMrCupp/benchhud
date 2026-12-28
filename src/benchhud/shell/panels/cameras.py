@@ -7,13 +7,15 @@ controls just gets none.
 
 Shots (Face, Desk, Reflow) are saved here, in benchhud's config, not in the
 camera: the EMEET PIXY's own preset slots don't hold zoom and can't be
-reliably recalled.
+reliably recalled. ``benchhud camera shot Reflow`` goes to one from a script,
+a hotkey or a Stream Deck key (:meth:`CamerasPanel.apply_shot`).
 """
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -48,6 +50,22 @@ AskItem = Callable[[str, str, list[str]], str | None]
 Confirm = Callable[[str, str], bool]
 
 _LABELS = {"pan": "Pan", "tilt": "Tilt", "zoom": "Zoom"}
+
+
+class ShotNotFound(LookupError):
+    """No camera or shot answers to the name a command gave (#330)."""
+
+
+class ShotFailed(RuntimeError):
+    """The shot is there, but the camera couldn't be moved to it (#330)."""
+
+
+def _pick(names: Iterable[str], wanted: str) -> list[str]:
+    """The names that match ``wanted``: the exact one, else any that differ only in case."""
+    names = list(names)
+    if wanted in names:
+        return [wanted]
+    return [name for name in names if name.casefold() == wanted.casefold()]
 
 
 def describe(axis: str, value: int, rng: ControlRange) -> str:
@@ -296,6 +314,94 @@ class CamerasPanel(Panel):
         if missing:
             self.status.setText(f"{cam.name} has no {', '.join(missing)}; moved the rest.")
         return True
+
+    # --- commands (#330) ----------------------------------------------------
+
+    def cameras_payload(self) -> dict[str, Any]:
+        """The cameras and their shot names, for ``benchhud camera list``."""
+        selected = self.camera()
+        return {
+            "cameras": [
+                {"name": cam.name, "device": cam.device, "shots": list(cam.shots)}
+                for cam in self._cameras
+            ],
+            "selected": selected.name if selected is not None else None,
+        }
+
+    def _find_shot(self, shot: str, camera: str | None) -> tuple[CameraConfig, str]:
+        """The camera and the shot's saved name for a command's names.
+
+        With no camera named, the shot has to belong to exactly one camera.
+        Raises :class:`ShotNotFound` for a name that isn't there and
+        :class:`ShotFailed` when it's ambiguous.
+        """
+        cams = self._cameras
+        if camera is not None:
+            names = set(_pick((cam.name for cam in self._cameras), camera))
+            cams = [cam for cam in self._cameras if cam.name in names]
+            if not cams:
+                known = ", ".join(cam.name for cam in self._cameras) or "none yet"
+                raise ShotNotFound(f"no camera named {camera!r} (cameras: {known})")
+        hits = [(cam, name) for cam in cams for name in _pick(cam.shots, shot)]
+        if not hits:
+            if camera is not None and len(cams) == 1:
+                saved = ", ".join(cams[0].shots) or "none yet"
+                raise ShotNotFound(f"{cams[0].name} has no shot named {shot!r} (shots: {saved})")
+            raise ShotNotFound(f"no camera has a shot named {shot!r}")
+        if len(hits) > 1:
+            owners = sorted({cam.name for cam, _name in hits})
+            if len({id(cam) for cam, _name in hits}) == 1:
+                spelled = ", ".join(name for _cam, name in hits)
+                raise ShotFailed(
+                    f"{hits[0][0].name} has more than one shot answering to {shot!r} ({spelled}); "
+                    "give the name exactly"
+                )
+            raise ShotFailed(
+                f"more than one camera has a shot named {shot!r} ({', '.join(owners)}); "
+                "name the camera with --camera"
+            )
+        return hits[0]
+
+    def apply_shot(self, shot: str, camera: str | None = None) -> dict[str, Any]:
+        """Go to a saved shot by name: what ``benchhud camera shot`` runs.
+
+        Names match exactly, or failing that in any case. The camera and the
+        shot are selected in the panel too, so it shows what the camera is
+        doing. The camera is read fresh first: it may have dropped off USB and
+        come back since the panel last looked.
+
+        Raises :class:`ShotNotFound` when no camera or shot answers to the
+        name, and :class:`ShotFailed` when it's ambiguous or the camera can't
+        be moved (off Linux, unreachable, or nothing to set).
+        """
+        if not self._supported:
+            raise ShotFailed("aiming cameras needs Linux (V4L2 controls)")
+        cam, name = self._find_shot(shot, camera)
+        index = self._cameras.index(cam)
+        if index == self.camera_combo.currentIndex():
+            self.reload()
+        else:
+            self.camera_combo.setCurrentIndex(index)  # reloads through the signal
+        self.shot_combo.setCurrentText(name)
+        if self._controls is None or not self._axes:
+            raise ShotFailed(self.status.text() or f"can't reach {cam.name}")
+        if not self.go_to_shot(name):
+            raise ShotFailed(self.status.text() or f"couldn't move {cam.name}")
+        saved = cam.shots[name]
+        moved = {
+            axis: self.sliders[axis].value()
+            for axis in AXES
+            if axis in saved and axis in self._axes
+        }
+        return {
+            "camera": cam.name,
+            "shot": name,
+            "moved": moved,
+            "summary": ", ".join(
+                f"{axis} {describe(axis, value, self._axes[axis])}" for axis, value in moved.items()
+            ),
+            "missing": sorted(set(saved) - set(self._axes)),
+        }
 
     # --- shots -------------------------------------------------------------
 
