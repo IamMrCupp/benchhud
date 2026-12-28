@@ -13,7 +13,10 @@ uv run scripts/bench_hud.py
 ```
 
 That's 3 s of warm-up and 20 s measured, at the bench's settings: 1280x720
-output capped at 15 fps, `reduced_live` on, thermal on, both extra feeds on.
+output capped at 15 fps, `reduced_live` on, thermal on, the overlay side by side,
+both extra feeds on and nobody reading them. On the bench Castwright reads only
+the composite (2026-12-28), and the HUD skips a feed nobody reads (#558), so a
+run that counts them as read measures work the bench doesn't do.
 
 The switches that matter on the bench:
 
@@ -25,6 +28,8 @@ The switches that matter on the bench:
 | `--feeds` / `--no-feeds` | `output.scope_device`, `output.thermal_device` | on |
 | `--thermal` / `--no-thermal` | `panels.thermal.enabled` | on |
 | `--overlays` / `--no-overlays` | `telemetry_overlay` and `graph_overlay`, fed demo telemetry | off |
+| `--overlay-mode side-by-side` | `overlay.mode` | side-by-side |
+| `--unread scope thermal` | feeds with no reader: `composite`, `scope`, `thermal`. `--unread` with none counts every feed as read | scope thermal |
 | `--threads 2` | `performance.opencv_threads`; 0 leaves OpenCV's one per core | the app's default, 2 |
 | `--rgb-node` | the composite node answers RGB3 (a node OBS already holds), so each frame is swapped | off |
 
@@ -77,8 +82,10 @@ code. Three ends are stand-ins:
   `CameraFrameSource` sits on top of it.
 - **Thermal.** Synthetic Y16 frames (192x256 at 25 fps, a hot spot walking
   around) under the real `Y16Camera`.
-- **Output.** The real `V4l2LoopbackSink`, writing to a device that throws the
-  bytes away. The kernel's copy into the loopback isn't in the numbers.
+- **Output.** The real `V4l2LoopbackSink` behind the real `SteadySink` writer
+  thread, as the app opens them, writing to a device that throws the bytes away
+  and reports the reader count `--unread` gives it. The kernel's copy into the
+  loopback isn't in the numbers.
 
 ### The clip
 
@@ -105,44 +112,53 @@ the repo.
 ## Reading the result
 
 ```text
-composite out                15.60 fps
-scope feed out               15.60 fps
-thermal feed out             15.60 fps
-scope frames decoded         15.60 fps
-thermal frames in            25.00 fps
-CPU, whole process            43.0 % of one core
-peak RSS                     283.0 MB
+config  output 1280x720 capped at 15 fps, reduced_live on, extra feeds on, overlays off, composite node BGR3
+        overlay mode side-by-side, unread feeds: scope, thermal
+window  30.21 s measured after 5 s warm-up
+
+composite out                15.63 fps
+scope feed out                0.00 fps
+thermal feed out              0.00 fps
+scope frames decoded         15.63 fps
+thermal frames in            24.99 fps
+CPU, whole process            27.5 % of one core
+peak RSS                     222.7 MB
+RSS at the end               222.7 MB
 
 thread                               CPU %
-other threads (OpenCV, Qt)            15.1
-main (GUI, compose, output)           13.7
-scope reader                          12.7
-thermal reader                         1.5
+scope reader                          14.7
+main (GUI, compose, fit)               9.6
+thermal reader                         1.7
+other: python                          1.3
+other: loopback writer                 0.1
 
 stage                             thread            calls   ms/call  % core
-scope decode                      scope reader        312     8.075    12.6
-thermal read + convert            thermal reader      500     0.583     1.5
-scope tick                        main                312     7.071    11.0
-  scope panel                     main                312     0.410     0.6
-  render composite                main                312     6.633    10.3
-    scope feed                    main                312     0.772     1.2
-    thermal feed colourise        main                312     1.100     1.7
-    thermal feed                  main                312     0.027     0.0
-    compose (blend)               main                312     2.589     4.0
-    overlays                      main                312     0.007     0.0
-    composite view                main                312     0.265     0.4
-    output (fit + send)           main                312     0.803     1.3
-thermal tick                      main                312     1.075     1.7
-  thermal panel                   main                312     1.051     1.6
+scope decode                      scope reader        472     9.305    14.5
+thermal read + convert            thermal reader      755     0.694     1.7
+scope tick                        main                472     4.087     6.4
+  scope panel                     main                472     0.626     1.0
+  render composite                main                472     3.424     5.3
+    scope feed                    main                472     0.018     0.0
+    compose (blend)               main                472     1.347     2.1
+    overlays                      main                472     0.017     0.0
+    composite view                main                472     0.164     0.3
+    output (fit + send)           main                472     0.793     1.2
+thermal tick                      main                472     1.032     1.6
+  thermal panel                   main                472     1.003     1.6
 ```
 
-That run is from an Apple M4 Pro laptop, here to show the layout. It says
-nothing about the bench.
+That run is from a Linux container on an Apple M4 Pro laptop (#636), here to
+show the layout. It says nothing about the bench. The scope and thermal feeds
+read 0.00 because nobody reads them by default, as on the bench, so the HUD
+skips them and their stages (`thermal feed colourise`, `thermal feed`) don't
+appear. `--unread` with no names brings them back.
 
-- **Output fps** is frames written to each sink over the measured time. The cap
-  is a Qt timer, and a cap of 15 measures about 15.6, here and on the live HUD.
-  Well below the cap, the pipeline can't keep up. `scope frames decoded` under the
-  camera's 30 is decode on demand doing its job (#346), not a drop.
+- **Output fps** is frames handed to each sink's writer thread over the
+  measured time. Repeats the writer sends on its own (a held feed, a late
+  frame) aren't counted. The cap is a Qt timer, and a cap of 15 measures about
+  15.6, here and on the live HUD. Well below the cap, the pipeline can't keep
+  up. `scope frames decoded` under the camera's 30 is decode on demand doing its
+  job (#346), not a drop.
 - **CPU, whole process** is user plus system time over wall time, in percent of
   one core, the unit `top` uses. 250 is two and a half cores.
 - **Per thread.** On Linux every thread is read from `/proc/self/task` and

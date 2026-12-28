@@ -52,7 +52,8 @@ def _run(bench_hud, *extra: str) -> dict:
 
 
 def test_a_short_run_reports_every_field(bench_hud, qapp) -> None:
-    result = _run(bench_hud, "--overlays")
+    # Every feed read, so every stage runs.
+    result = _run(bench_hud, "--overlays", "--overlay-mode", "blend", "--unread")
 
     assert result["schema"] == bench_hud.SCHEMA
     assert result["config"]["reduced_live"] is True
@@ -91,6 +92,79 @@ def test_the_switches_reach_the_pipeline(bench_hud, qapp) -> None:
     assert not names & {"scope feed", "thermal feed", "compose (blend)", "thermal tick"}
 
 
+def test_by_default_it_runs_like_the_bench(bench_hud, qapp, monkeypatch) -> None:
+    # Side by side, the scope and thermal feeds unread (the HUD skips them,
+    # #558), and every sink behind the app's own writer thread (#566).
+    from benchhud.output import steady
+
+    writers: list[str] = []
+    held: set[str] = set()
+
+    class Counted(steady.SteadySink):
+        def __init__(self, sink, **kwargs) -> None:
+            self.bench_name = kwargs.get("name", "")
+            writers.append(self.bench_name)
+            super().__init__(sink, **kwargs)
+
+        def hold(self) -> None:  # told nobody reads it, so its quiet isn't a stall
+            held.add(self.bench_name)
+            super().hold()
+
+    monkeypatch.setattr(steady, "SteadySink", Counted)
+    result = _run(bench_hud)
+
+    assert sorted(writers) == ["bench-composite", "bench-scope", "bench-thermal"]
+    assert held == {"bench-scope", "bench-thermal"}
+
+    assert result["config"]["overlay_mode"] == "side-by-side"
+    assert result["config"]["unread"] == ["scope", "thermal"]
+    fps = result["fps"]
+    assert fps["composite"] > 2
+    # Under 1, not 0: a sink counts as read until its first write, which on a
+    # slow runner can land just inside the measured window.
+    assert fps["scope_feed"] < 1 and fps["thermal_feed"] < 1
+    stages = {row["name"] for row in result["stages"]}
+    assert "thermal feed colourise" not in stages
+    assert "compose (blend)" in stages
+
+
+def test_an_unread_composite_isnt_sent(bench_hud, qapp) -> None:
+    result = _run(bench_hud, "--unread", "composite")
+
+    assert result["fps"]["composite"] < 1
+    assert result["fps"]["scope_feed"] > 2 and result["fps"]["thermal_feed"] > 2
+
+
+def test_opencv_loads_with_the_apps_pool_settings(tmp_path) -> None:
+    # The app turns OpenCV's busy-waiting pool off before cv2 loads (#558).
+    # The script imported cv2 first and measured a spinning worker the app
+    # doesn't have (#636). A fresh process, so nothing has loaded cv2 yet.
+    import os
+    import subprocess
+
+    probe = (
+        "import importlib.abc, os, sys\n"
+        "seen = {}\n"
+        "class Watch(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'cv2' and not seen:\n"
+        "            seen.update({k: os.environ.get(k) for k in\n"
+        "                ('OPENCV_THREAD_POOL_ACTIVE_WAIT_WORKER',\n"
+        "                 'OPENCV_THREAD_POOL_ACTIVE_WAIT_MAIN')})\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, Watch())\n"
+        "import importlib.util\n"
+        f"spec = importlib.util.spec_from_file_location('bench_hud', {str(_SCRIPT)!r})\n"
+        "spec.loader.exec_module(importlib.util.module_from_spec(spec))\n"
+        "print(sorted(seen.values()))\n"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCV_THREAD_POOL")}
+    out = subprocess.run(
+        [sys.executable, "-c", probe], env=env, capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip().splitlines()[-1] == "['0', '0']"
+
+
 def test_the_generated_clip_is_the_same_every_run(bench_hud) -> None:
     first = bench_hud.generate_clip(320, 180, 2)
     again = bench_hud.generate_clip(320, 180, 2)
@@ -118,6 +192,27 @@ def test_compare_lines_two_results_up(bench_hud, tmp_path, capsys) -> None:
     out = capsys.readouterr().out
     assert "reduced_live False -> True" in out
     assert "-16.00 ms" in out and "+0.50 fps" in out
+
+
+def test_compare_notes_a_setting_the_older_run_didnt_record(bench_hud, tmp_path, capsys) -> None:
+    # A result from before --overlay-mode existed has no such key: that's a
+    # difference, not a match (#636).
+    def result(config: dict) -> dict:
+        return {
+            "host": {},
+            "clip": {},
+            "config": {"reduced_live": True, "duration_s": 20, **config},
+            "fps": {"composite": 15.6, "scope_feed": None, "thermal_feed": None},
+            "cpu": {"total_pct": 40.0, "threads": []},
+            "memory": {"peak_rss_mb": 300.0, "rss_mb": None},
+            "stages": [],
+        }
+
+    before, after = tmp_path / "a.json", tmp_path / "b.json"
+    before.write_text(json.dumps(result({})))
+    after.write_text(json.dumps(result({"overlay_mode": "side-by-side"})))
+    assert bench_hud.main(["--compare", str(before), str(after)]) == 0
+    assert "overlay_mode None -> side-by-side" in capsys.readouterr().out
 
 
 # --- the memory pass (#625) ---------------------------------------------------

@@ -202,8 +202,50 @@ def auto_range(temps: np.ndarray, low_percentile: float = 50.0) -> tuple[float, 
     coloured. A full heat map wants a lower floor (``low_percentile=1``): starting
     at the median, half its pixels flickered between black and colour (#278).
     """
-    low = float(np.percentile(temps, low_percentile))
+    low = percentile(temps, low_percentile)
     return low, max(float(temps.max()), low + MIN_SPAN_C)
+
+
+def percentile(values: np.ndarray, q: float) -> float:
+    """``np.percentile(values, q)``: the same number, for less CPU (#636).
+
+    Never writes to ``values``.
+
+    Both find the values either side of the percentile with a partial sort and
+    interpolate between them. ``np.percentile`` sorts on four indices, which
+    numpy can't hand to its SIMD select, and wraps that in machinery (axes, NaN
+    checks, any number of quantiles) that costs more than the sort on a 256x192
+    frame. The HUD asks twice a frame. This is numpy's ``linear`` method step
+    for step: the same index, the interpolation in the array's own type, and the
+    switch to counting back from the upper value past halfway, so the colour
+    range doesn't move by a single bit.
+    """
+    values = np.asarray(values)
+    if values.size == 0 or type(q) not in (int, float) or not 0 <= q <= 100:
+        # Nothing the HUD passes: no values, a q out of range, or a numpy-typed
+        # (or bool) q, which numpy computes in q's own type. numpy's own answer.
+        return float(np.percentile(values, q))
+    flat = values.reshape(-1)
+    index = (flat.size - 1) * (q / 100)
+    if index >= flat.size - 1:
+        top = flat.max()
+        if np.isfinite(top):
+            return float(top)  # as it is, -0.0 included
+        return float(np.percentile(values, q))  # numpy gives nan for an inf max
+    else:
+        below = int(index)
+        gamma = index - below
+        # One index, not two: numpy's SIMD select (x86 AVX2/AVX-512) takes a
+        # single kth only, and the value after it is the smallest of what's above.
+        if np.may_share_memory(flat, values):
+            flat = np.partition(flat, below)
+        else:
+            flat.partition(below)  # reshape already copied (a transposed view)
+        low, high = flat[below], flat[below + 1 :].min()
+    # NaN sorts last and the value above always takes in the last one, and the
+    # lerp below is numpy's, so a NaN or an inf comes out as numpy's does.
+    step = high - low
+    return float(high - step * (1 - gamma) if gamma >= 0.5 else low + step * gamma)
 
 
 class RangeTracker:

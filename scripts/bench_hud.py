@@ -19,8 +19,9 @@ runs. Only the three ends that need hardware are swapped:
   ``bench_mjpeg_decode.py grab`` (``--clip``).
 - **Thermal**: synthetic Y16 frames with a moving hot spot, behind the real
   ``Y16Camera``.
-- **Output**: the real ``V4l2LoopbackSink``, writing to a device that throws
-  the bytes away.
+- **Output**: the real ``V4l2LoopbackSink`` behind the real ``SteadySink``
+  writer thread, as the app opens them, writing to a device that throws the
+  bytes away and reports the reader count ``--unread`` gives it.
 
 It reports output fps, CPU (whole process and per thread), time per pipeline
 stage and memory, as a table and, with ``--json``, as a file two runs can be
@@ -47,6 +48,12 @@ from typing import Any
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Before cv2 loads, so OpenCV's pool runs the way the app sets it: waiting on a
+# condition between jobs, not spinning (#558). Importing cv2 first measured a
+# busy-waiting worker the app doesn't have.
+import benchhud
+
+# isort: split
 import cv2
 import numpy as np
 
@@ -205,11 +212,19 @@ class ThermalCapture(_Paced):
 
 
 class _DevNull:
-    """A loopback node that takes the write and throws it away."""
+    """A loopback node that takes the write and throws it away.
 
-    def __init__(self, pixelformat: int) -> None:
+    It answers ``readers()`` the way v4l2loopback's reader count does, so a feed
+    nobody reads on the bench (``--unread``) is skipped here too (#558).
+    """
+
+    def __init__(self, pixelformat: int, readers: int) -> None:
         self.pixelformat = pixelformat
+        self._readers = readers
         self._fd = os.open(os.devnull, os.O_WRONLY)
+
+    def readers(self) -> int:
+        return self._readers
 
     def write(self, data) -> None:
         os.write(self._fd, data)
@@ -229,6 +244,12 @@ class CountingSink:
     @property
     def size(self) -> tuple[int, int]:
         return self._inner.size
+
+    def readers(self) -> int | None:
+        return self._inner.readers()
+
+    def hold(self) -> None:
+        self._inner.hold()
 
     def send(self, frame: np.ndarray) -> None:
         self._inner.send(frame)
@@ -373,6 +394,11 @@ class _Snapshot:
         self.proc = _proc_thread_cpu()
 
 
+#: The GUI thread composes and fits each frame; the loopback writes happen on
+#: each sink's own writer thread (#566), listed apart.
+MAIN_THREAD = "main (GUI, compose, fit)"
+
+
 def _thread_table(
     start: _Snapshot, end: _Snapshot, probes: dict[str, ReaderProbe]
 ) -> tuple[str, list[dict]]:
@@ -383,14 +409,14 @@ def _thread_table(
     if start.proc is not None and end.proc is not None:
         source = "procfs"
         roles = {probe.native_id: name for name, probe in probes.items()}
-        roles[threading.main_thread().native_id] = "main (GUI, compose, output)"
+        roles[threading.main_thread().native_id] = MAIN_THREAD
         for tid, (cpu, comm) in end.proc.items():
             used = cpu - start.proc.get(tid, (0.0, ""))[0]
             name = roles.get(tid, f"other: {comm}")
             rows[name] = rows.get(name, 0.0) + used
     elif start.main is not None and end.main is not None:
         source = "thread_time"
-        rows["main (GUI, compose, output)"] = end.main - start.main
+        rows[MAIN_THREAD] = end.main - start.main
         for name in probes:
             rows[name] = end.readers[name] - start.readers[name]
         # OpenCV's and Qt's own worker threads can't be read one by one here.
@@ -698,12 +724,11 @@ def run(args: argparse.Namespace) -> dict:
     from benchhud.demo import DemoSignal
     from benchhud.jobs.store import JobStore
     from benchhud.output import v4l2
+    from benchhud.output.steady import SteadySink
     from benchhud.shell import main_window
     from benchhud.shell.main_window import MainWindow
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
-
-    import benchhud
 
     # Not resolved: frames carry the path the code was imported from, symlinks and all.
     namer = SiteNamer(
@@ -741,6 +766,7 @@ def run(args: argparse.Namespace) -> dict:
     config.output.scope_device = "bench-scope" if args.feeds else ""
     config.output.thermal_device = "bench-thermal" if args.feeds and args.thermal else ""
     config.panels.scope.reduced_live = args.reduced_live
+    config.overlay.mode = args.overlay_mode
     config.telemetry_overlay.enabled = args.overlays
     config.graph_overlay.enabled = args.overlays
     config.shell.window_width, config.shell.window_height = args.window
@@ -752,12 +778,16 @@ def run(args: argparse.Namespace) -> dict:
     captures: dict[str, _Paced] = {}
     composite_format = v4l2.V4L2_PIX_FMT_RGB24 if args.rgb_node else v4l2.V4L2_PIX_FMT_BGR24
 
+    unread = set(args.unread)
+
     def sink_factory(device: str, width: int, height: int) -> CountingSink:
         pixelformat = composite_format if device == "bench-composite" else v4l2.V4L2_PIX_FMT_BGR24
+        readers = 0 if device.removeprefix("bench-") in unread else 1
         inner = v4l2.V4l2LoopbackSink(
-            device, width, height, device_factory=lambda d, w, h: _DevNull(pixelformat)
+            device, width, height, device_factory=lambda d, w, h: _DevNull(pixelformat, readers)
         )
-        sinks[device] = CountingSink(inner, clock)
+        # Written on a thread of its own, as open_output_sink does in the app (#566).
+        sinks[device] = CountingSink(SteadySink(inner, name=device), clock)
         return sinks[device]
 
     def scope_factory():
@@ -935,6 +965,8 @@ def run(args: argparse.Namespace) -> dict:
             "feeds": args.feeds,
             "thermal": args.thermal,
             "overlays": args.overlays,
+            "overlay_mode": args.overlay_mode,
+            "unread": sorted(unread),
             "rgb_node": args.rgb_node,
             "opencv_threads": opencv_threads,
             "window": list(args.window),
@@ -1006,6 +1038,8 @@ def format_result(result: dict) -> str:
         f"reduced_live {_on(config['reduced_live'])}, extra feeds {_on(config['feeds'])}, "
         f"overlays {_on(config['overlays'])}, "
         f"composite node {'RGB3' if config['rgb_node'] else 'BGR3'}",
+        f"        overlay mode {config.get('overlay_mode', '?')}, "
+        f"unread feeds: {', '.join(config.get('unread', [])) or 'none'}",
         f"window  {config['duration_s']:g} s measured after {config['warmup_s']:g} s warm-up",
         "",
         f"{'composite out':<26}{fps['composite']:>8.2f} fps",
@@ -1099,10 +1133,13 @@ def format_comparison(before: dict, after: dict) -> str:
         if ours != theirs:
             lines.append(f"note: the two runs differ in {key}; the numbers may not be comparable")
     ours, theirs = before["config"], after["config"]
-    changed = [k for k in ours if k != "duration_s" and ours[k] != theirs.get(k)]
+    # Both runs' keys: a setting one run doesn't record (a result from before
+    # the setting existed) still counts as a difference.
+    keys = list(ours) + [k for k in theirs if k not in ours]
+    changed = [k for k in keys if k != "duration_s" and ours.get(k) != theirs.get(k)]
     if changed:
         lines.append(
-            "config differs: " + ", ".join(f"{k} {ours[k]} -> {theirs.get(k)}" for k in changed)
+            "config differs: " + ", ".join(f"{k} {ours.get(k)} -> {theirs.get(k)}" for k in changed)
         )
     lines.append(f"{'':<36}{'before':>10}{'after':>10}{'change':>10}")
 
@@ -1200,6 +1237,22 @@ def build_parser() -> argparse.ArgumentParser:
         action=flag,
         default=False,
         help="the meter and power-graph overlays, fed demo telemetry (off)",
+    )
+    parser.add_argument(
+        "--overlay-mode",
+        default="side-by-side",
+        choices=("blend", "outline", "tint", "marker", "side-by-side"),
+        help="overlay.mode (side-by-side, the bench's)",
+    )
+    parser.add_argument(
+        "--unread",
+        nargs="*",
+        default=["scope", "thermal"],
+        choices=("composite", "scope", "thermal"),
+        metavar="FEED",
+        help="feeds with no reader, which the HUD skips: composite, scope, thermal "
+        "(scope thermal: on the bench Castwright reads only the composite). "
+        "Give none for every feed read",
     )
     parser.add_argument(
         "--threads",

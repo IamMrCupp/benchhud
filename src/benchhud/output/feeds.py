@@ -27,6 +27,16 @@ def thermal_size(height: int, shape: tuple[int, ...] = (192, 256)) -> tuple[int,
     return width - width % 2, height
 
 
+#: A shrink to at least this much of the frame is bilinear; anything smaller
+#: averages (``INTER_AREA``) as before (#636). This close to 1, bilinear skips
+#: no pixel and looks the same: the bench's side-by-side composite, 1365x540
+#: into 1280x720 (0.94), measured 51.6 dB against ``INTER_AREA``, and 35 to 40 dB
+#: on a card of 1-px lines and small text. It cost 0.25 ms of CPU a frame
+#: against 6.5 ms. Further down bilinear goes soft and moirés on fine text (25 dB
+#: at 0.67), so a 1080p scope fitted to 720p keeps averaging.
+LINEAR_FROM = 0.9
+
+
 def fit_frame(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """Scale ``frame`` to fit ``size`` without stretching; black bars fill the rest."""
     width, height = size
@@ -35,7 +45,7 @@ def fit_frame(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
         return frame
     scale = min(width / src_w, height / src_h)
     fit_w, fit_h = max(1, round(src_w * scale)), max(1, round(src_h * scale))
-    interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+    interp = cv2.INTER_AREA if scale < LINEAR_FROM else cv2.INTER_LINEAR
     resized = cv2.resize(frame, (fit_w, fit_h), interpolation=interp)
     if (fit_w, fit_h) == (width, height):
         return resized
