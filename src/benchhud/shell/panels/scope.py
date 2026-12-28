@@ -14,7 +14,7 @@ from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from benchhud.shell.gpu_frame import GpuPicture, gpu_available
-from benchhud.shell.panel import Panel
+from benchhud.shell.panel import Panel, on_screen
 from benchhud.shell.qt_image import bgr_to_fitted_pixmap
 
 
@@ -56,8 +56,9 @@ class ScopePanel(Panel):
         self._render()
 
     def _render(self) -> None:
-        # A closed or tabbed-away dock draws nothing; showEvent catches it up (#347).
-        if self._last_frame is None or not self.isVisible():
+        # A closed or tabbed-away dock draws nothing (#347, #593): showEvent or
+        # dock_shown catches it up.
+        if self._last_frame is None or not on_screen(self):
             return
         view = self._view
         if self._use_gpu():
@@ -87,4 +88,7 @@ class ScopePanel(Panel):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        self._render()
+
+    def dock_shown(self) -> None:
         self._render()
