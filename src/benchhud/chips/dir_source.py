@@ -90,7 +90,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from benchhud.chips.marking import MarkingMatch, match_markings
+from benchhud.chips.marking import MarkingIndex, MarkingMatch
 from benchhud.chips.model import Chip, Document, Marking, Substitute, UsedIn, mpn_key
 from benchhud.chips.source import mpn_prefix_order
 
@@ -462,6 +462,9 @@ class _Loaded:
     by_key: Mapping[str, Chip] = field(default_factory=dict)
     #: Every key in ``by_key``, sorted: a part-number search bisects it.
     keys: tuple[str, ...] = ()
+    #: The chips by marking code, so a mark lookup scores only the chips that
+    #: could match instead of every one (#616).
+    markings: MarkingIndex = field(default_factory=MarkingIndex)
     origin: Path | None = None
     read_from: str = ""
     problems: tuple[str, ...] = ()
@@ -473,10 +476,12 @@ def _first_of_each(chips: Iterable[Chip], origin: Path, read_from: str) -> _Load
         held = by_key.setdefault(chip.key, chip)
         if held is not chip:
             _warn("%s: %r is there twice; keeping the first", origin, chip.mpn.strip())
+    kept = tuple(by_key.values())
     return _Loaded(
-        chips=tuple(by_key.values()),
+        chips=kept,
         by_key=by_key,
         keys=tuple(sorted(by_key)),
+        markings=MarkingIndex.build(kept),
         origin=origin,
         read_from=read_from,
     )
@@ -614,7 +619,7 @@ class DirChipSource:
         return self._current().by_key.get(wanted)
 
     def by_marking(self, text: str) -> list[MarkingMatch]:
-        return match_markings(self._current().chips, text)
+        return self._current().markings.match(text)
 
     def by_mpn_prefix(self, text: str) -> list[Chip]:
         wanted = mpn_key(text)
