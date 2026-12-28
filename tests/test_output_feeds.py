@@ -72,6 +72,61 @@ def test_fit_keeps_the_aspect_and_letterboxes() -> None:
     assert fit_frame(same, (128, 72)) is same  # already the right size: untouched
 
 
+def _filters_used(monkeypatch, frame, size) -> list[int]:
+    import cv2
+
+    from benchhud.output import feeds
+
+    used: list[int] = []
+    real = cv2.resize
+
+    def spy(src, dsize, *args, interpolation=cv2.INTER_LINEAR, **kwargs):
+        used.append(interpolation)
+        return real(src, dsize, *args, interpolation=interpolation, **kwargs)
+
+    monkeypatch.setattr(feeds.cv2, "resize", spy)
+    fit_frame(frame, size)
+    return used
+
+
+def test_a_small_shrink_is_bilinear_and_a_big_one_averages(monkeypatch) -> None:
+    import cv2
+
+    # The bench's side-by-side composite into the 1280x720 output: 0.94 (#636).
+    composite = np.zeros((540, 1365, 3), dtype=np.uint8)
+    assert _filters_used(monkeypatch, composite, (1280, 720)) == [cv2.INTER_LINEAR]
+    # Exactly half still skips no pixel.
+    assert _filters_used(monkeypatch, np.zeros((540, 960, 3), np.uint8), (480, 270)) == [
+        cv2.INTER_LINEAR
+    ]
+    # Past half, bilinear would skip pixels: average instead.
+    assert _filters_used(monkeypatch, np.zeros((1080, 1920, 3), np.uint8), (640, 360)) == [
+        cv2.INTER_AREA
+    ]
+    # Growing (the scope feed from a 960x540 live frame) was bilinear already.
+    assert _filters_used(monkeypatch, np.zeros((540, 960, 3), np.uint8), (1280, 720)) == [
+        cv2.INTER_LINEAR
+    ]
+
+
+def test_the_faster_shrink_looks_the_same(monkeypatch) -> None:
+    import cv2
+
+    # Textured like a board under the scope; the picture the old filter made
+    # is the reference. Measured for #636: 51.6 dB on the composite.
+    rng = np.random.default_rng(636)
+    small = rng.integers(0, 256, (80, 180, 3), dtype=np.uint8)
+    frame = cv2.resize(small, (1365, 540), interpolation=cv2.INTER_CUBIC)
+    frame = cv2.add(frame, rng.integers(0, 24, frame.shape, dtype=np.uint8))
+    out = fit_frame(frame, (1280, 720))
+    top = (720 - 506) // 2
+    picture = out[top : top + 506].astype(np.float64)
+    before = cv2.resize(frame, (1280, 506), interpolation=cv2.INTER_AREA).astype(np.float64)
+    psnr = 10 * np.log10(255**2 / np.mean((picture - before) ** 2))
+    assert psnr > 45
+    assert not out[:top].any() and not out[top + 506 :].any()  # the bars stay black
+
+
 def test_thermal_frame_is_colourised_at_the_feed_size() -> None:
     import cv2
 

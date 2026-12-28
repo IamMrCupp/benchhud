@@ -27,6 +27,14 @@ def thermal_size(height: int, shape: tuple[int, ...] = (192, 256)) -> tuple[int,
     return width - width % 2, height
 
 
+#: Below this, a shrink averages (``INTER_AREA``) rather than samples (#636).
+#: At or above it, bilinear skips no source pixel (a step is two at most), so
+#: it looks the same and costs a fraction: the bench's side-by-side composite,
+#: 1365x540 into 1280x720, took 6.5 ms of CPU a frame with ``INTER_AREA``
+#: (half of it on OpenCV's worker thread) and 0.25 ms bilinear.
+AREA_BELOW = 0.5
+
+
 def fit_frame(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """Scale ``frame`` to fit ``size`` without stretching; black bars fill the rest."""
     width, height = size
@@ -35,7 +43,7 @@ def fit_frame(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
         return frame
     scale = min(width / src_w, height / src_h)
     fit_w, fit_h = max(1, round(src_w * scale)), max(1, round(src_h * scale))
-    interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+    interp = cv2.INTER_AREA if scale < AREA_BELOW else cv2.INTER_LINEAR
     resized = cv2.resize(frame, (fit_w, fit_h), interpolation=interp)
     if (fit_w, fit_h) == (width, height):
         return resized
