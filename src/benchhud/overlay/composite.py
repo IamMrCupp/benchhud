@@ -209,6 +209,8 @@ def auto_range(temps: np.ndarray, low_percentile: float = 50.0) -> tuple[float, 
 def percentile(values: np.ndarray, q: float) -> float:
     """``np.percentile(values, q)``: the same number, for less CPU (#636).
 
+    Never writes to ``values``.
+
     Both find the values either side of the percentile with a partial sort and
     interpolate between them. ``np.percentile`` sorts on four indices, which
     numpy can't hand to its SIMD select, and wraps that in machinery (axes, NaN
@@ -218,25 +220,27 @@ def percentile(values: np.ndarray, q: float) -> float:
     switch to counting back from the upper value past halfway, so the colour
     range doesn't move by a single bit.
     """
-    flat = np.asarray(values).reshape(-1)
-    if flat.size == 0:
+    values = np.asarray(values)
+    if values.size == 0 or not 0 <= q <= 100:
         return float(np.percentile(values, q))  # numpy's own error
-    # A NaN needs no check: it sorts last, and the value above always includes
-    # the last one (or it's the max), so a NaN comes out as numpy's does.
-    quantile = float(q) / 100
-    index = (flat.size - 1) * quantile
+    flat = values.reshape(-1)
+    index = (flat.size - 1) * (q / 100)
     if index >= flat.size - 1:
-        return float(flat.max())
-    below = int(index)  # index >= 0 for q in [0, 100]
-    gamma = index - below
-    if type(q) not in (int, float):
-        # numpy interpolates in float64 for a numpy-typed q, in the array's own
-        # type for a plain number (what the HUD passes).
-        gamma = np.float64(gamma)
-    # One index, not two: numpy's SIMD select (x86 AVX2/AVX-512) takes a single
-    # kth only, and the value after it is just the smallest of what's above.
-    part = np.partition(flat, below)
-    low, high = part[below], part[below + 1 :].min()
+        low = high = flat.max()
+        gamma = 0.0
+    else:
+        below = int(index)
+        gamma = index - below
+        # One index, not two: numpy's SIMD select (x86 AVX2/AVX-512) takes a
+        # single kth only, and the value after it is the smallest of what's above.
+        if np.may_share_memory(flat, values):
+            flat = np.partition(flat, below)
+        else:
+            flat.partition(below)  # reshape already copied (a transposed view)
+        low, high = flat[below], flat[below + 1 :].min()
+    # NaN sorts last and the value above always takes in the last one, and the
+    # lerp below is numpy's, so a NaN or an inf comes out as numpy's does. So
+    # does a numpy-typed q, which numpy (and this) computes in q's own type.
     step = high - low
     return float(high - step * (1 - gamma) if gamma >= 0.5 else low + step * gamma)
 

@@ -56,6 +56,34 @@ def test_exactly_halfway_counts_back_from_the_upper_value() -> None:
     assert percentile(values, 25.0) == float(np.percentile(values, 25.0))
 
 
+def test_what_the_hud_never_passes_still_matches_numpy() -> None:
+    values = np.linspace(20.0, 40.0, 101, dtype=np.float32)
+    # numpy computes the index in q's own type for a numpy-typed q.
+    for q in (np.float32(37.3), np.float16(12.5), np.float64(72.75), np.int64(50)):
+        assert percentile(values, q) == float(np.percentile(values, q)), q
+    for q in (-1.0, 100.5):
+        with pytest.raises(ValueError):
+            np.percentile(values, q)
+        with pytest.raises(ValueError):
+            percentile(values, q)
+    with_inf = values.copy()
+    with_inf[-1] = np.inf
+    with np.errstate(invalid="ignore"):  # numpy's own inf - inf
+        for q in (50.0, 99.5, 100.0):
+            want, got = float(np.percentile(with_inf, q)), percentile(with_inf, q)
+            assert got == want or (np.isnan(got) and np.isnan(want)), q
+
+
+def test_it_never_writes_to_the_frame_it_is_given() -> None:
+    rng = np.random.default_rng(7)
+    frame = (24 + rng.normal(0, 0.3, (192, 256))).astype(np.float32)
+    for values in (frame, frame.T, frame[::2, ::3]):  # contiguous, transposed, strided
+        before = values.copy()
+        for q in (1.0, 50.0, 100.0):
+            percentile(values, q)
+        assert np.array_equal(values, before)
+
+
 def test_nan_and_empty_get_numpys_own_answer() -> None:
     with_nan = np.array([1.0, 2.0, np.nan, 3.0, 4.0], dtype=np.float32)
     for q in (0.0, 10.0, 50.0, 87.5, 100.0):
