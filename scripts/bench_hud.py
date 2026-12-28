@@ -19,8 +19,9 @@ runs. Only the three ends that need hardware are swapped:
   ``bench_mjpeg_decode.py grab`` (``--clip``).
 - **Thermal**: synthetic Y16 frames with a moving hot spot, behind the real
   ``Y16Camera``.
-- **Output**: the real ``V4l2LoopbackSink``, writing to a device that throws
-  the bytes away.
+- **Output**: the real ``V4l2LoopbackSink`` behind the real ``SteadySink``
+  writer thread, as the app opens them, writing to a device that throws the
+  bytes away and reports the reader count ``--unread`` gives it.
 
 It reports output fps, CPU (whole process and per thread), time per pipeline
 stage and memory, as a table and, with ``--json``, as a file two runs can be
@@ -393,6 +394,11 @@ class _Snapshot:
         self.proc = _proc_thread_cpu()
 
 
+#: The GUI thread composes and fits each frame; the loopback writes happen on
+#: each sink's own writer thread (#566), listed apart.
+MAIN_THREAD = "main (GUI, compose, fit)"
+
+
 def _thread_table(
     start: _Snapshot, end: _Snapshot, probes: dict[str, ReaderProbe]
 ) -> tuple[str, list[dict]]:
@@ -403,14 +409,14 @@ def _thread_table(
     if start.proc is not None and end.proc is not None:
         source = "procfs"
         roles = {probe.native_id: name for name, probe in probes.items()}
-        roles[threading.main_thread().native_id] = "main (GUI, compose, output)"
+        roles[threading.main_thread().native_id] = MAIN_THREAD
         for tid, (cpu, comm) in end.proc.items():
             used = cpu - start.proc.get(tid, (0.0, ""))[0]
             name = roles.get(tid, f"other: {comm}")
             rows[name] = rows.get(name, 0.0) + used
     elif start.main is not None and end.main is not None:
         source = "thread_time"
-        rows["main (GUI, compose, output)"] = end.main - start.main
+        rows[MAIN_THREAD] = end.main - start.main
         for name in probes:
             rows[name] = end.readers[name] - start.readers[name]
         # OpenCV's and Qt's own worker threads can't be read one by one here.
@@ -1127,10 +1133,13 @@ def format_comparison(before: dict, after: dict) -> str:
         if ours != theirs:
             lines.append(f"note: the two runs differ in {key}; the numbers may not be comparable")
     ours, theirs = before["config"], after["config"]
-    changed = [k for k in ours if k != "duration_s" and ours[k] != theirs.get(k)]
+    # Both runs' keys: a setting one run doesn't record (a result from before
+    # the setting existed) still counts as a difference.
+    keys = list(ours) + [k for k in theirs if k not in ours]
+    changed = [k for k in keys if k != "duration_s" and ours.get(k) != theirs.get(k)]
     if changed:
         lines.append(
-            "config differs: " + ", ".join(f"{k} {ours[k]} -> {theirs.get(k)}" for k in changed)
+            "config differs: " + ", ".join(f"{k} {ours.get(k)} -> {theirs.get(k)}" for k in changed)
         )
     lines.append(f"{'':<36}{'before':>10}{'after':>10}{'change':>10}")
 
