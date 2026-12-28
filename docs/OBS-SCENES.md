@@ -38,6 +38,19 @@ With it on:
   but nothing brings it back: it's typed at a prompt, so there's no window
   closing to go by.
 
+## Castwright
+
+Castwright speaks the same WebSocket protocol, so all of this works with it
+in place of OBS. Checked on the bench against Castwright: benchhud signs in,
+gets the scene list, switches scenes, and hears about a switch made in
+Castwright itself. A scene name Castwright doesn't have is refused and nothing
+changes.
+
+benchhud connects to `127.0.0.1:4455` unless `[obs]` says otherwise, so set
+`host` and `port` if Castwright listens somewhere else. If there's no OBS
+settings file on the machine to read the password from, set `password` to
+Castwright's.
+
 ## In the config file
 
 ```toml
@@ -53,8 +66,9 @@ scene = "Logic Analyzer"
 
 ## Limits
 
-- If OBS isn't running, nothing happens and nothing complains. benchhud tries
-  again every few seconds and picks up when OBS appears.
+- If OBS (or Castwright) isn't running, nothing happens and nothing
+  complains. benchhud tries again every few seconds and picks up when it
+  appears.
 - On Linux under Wayland, OBS captures a window through the desktop's
   screen-sharing prompt, which someone has to answer at the machine once per
   source.
