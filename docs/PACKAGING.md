@@ -32,8 +32,10 @@ touches a camera on a Mac.
 Needs Xcode command-line tools and [uv](https://docs.astral.sh/uv/).
 
 Every command here names the Briefcase CI builds with (`BRIEFCASE_VERSION` in
-`.github/workflows/ci.yml`), so a local build matches a release. When that pin
-moves, the version here moves with it.
+`.github/workflows/ci.yml`). When that pin moves, the version here moves with
+it. That's the same Briefcase, not the same build: Briefcase bundles the Python
+it runs under, and CI uses 3.13 while `uvx` takes whatever Python it finds. Add
+`--python 3.13` after `uvx` when a local bundle has to match a release.
 
 ```sh
 uvx briefcase@0.4.8 create macOS app    # first time, or after dependency changes
