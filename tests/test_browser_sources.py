@@ -138,14 +138,18 @@ def test_meter_payload_carries_the_theme_and_layout() -> None:
     json.dumps(payload)
 
 
-def test_graph_payload_in_graphite_keeps_series_colours_and_plain_lines() -> None:
+def test_graph_payload_in_graphite_keeps_series_colours_and_dashes_only_power() -> None:
+    """Power dashed in a colour theme too: at a steady voltage it lands on the
+    current line's pixels, and a solid one would hide it (#612)."""
     payload = graph_payload([], 60.0)
     assert [s["colour"] for s in payload["series"]] == [
         palette().voltage,
         palette().current,
         palette().power,
     ]
-    assert all(s["style"] == {"width": 1.0, "dash": [], "alpha": 1.0} for s in payload["series"])
+    styles = [s["style"] for s in payload["series"]]
+    assert styles[0] == styles[1] == {"width": 1.0, "dash": [], "alpha": 1.0}
+    assert styles[2]["dash"] and styles[2]["alpha"] == 1.0
 
 
 def test_graph_payload_in_a_one_colour_theme_tells_lines_apart_by_style() -> None:

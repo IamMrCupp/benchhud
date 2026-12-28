@@ -189,6 +189,21 @@ MONO_LINE_STYLES: tuple[tuple[float, tuple[float, ...], float], ...] = (
     (1.0, (3.0, 2.0), 0.85),
 )
 
+#: The same for a theme with a colour per series. Power is dashed here too: at
+#: a steady voltage it's a scaled copy of current, so after normalising the two
+#: land on the same pixels, and a solid power line drawn last would hide
+#: current completely (#612). Dashed, current shows through the gaps.
+COLOUR_LINE_STYLES: tuple[tuple[float, tuple[float, ...], float], ...] = (
+    (1.0, (), 1.0),
+    (1.0, (), 1.0),
+    (1.0, (3.0, 2.0), 1.0),
+)
+
+
+def line_styles(mono: bool) -> tuple[tuple[float, tuple[float, ...], float], ...]:
+    """The graph's (width factor, dash, alpha) per series, V, A, W order."""
+    return MONO_LINE_STYLES if mono else COLOUR_LINE_STYLES
+
 
 @dataclass(frozen=True)
 class Colours:

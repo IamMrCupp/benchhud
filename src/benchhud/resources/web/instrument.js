@@ -182,6 +182,9 @@ function drawGraph(canvas, data) {
     ctx.globalAlpha = style.alpha;
     ctx.lineWidth = width;
     ctx.setLineDash(style.dash.map((d) => d * width));
+    // Flat ends on a dashed line: round caps eat the gaps that let a line
+    // underneath show through (#612).
+    ctx.lineCap = style.dash.length ? "butt" : "round";
     ctx.shadowColor = s.colour;
     ctx.shadowBlur = 6 * glow;
     path(s.points);

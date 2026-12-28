@@ -91,6 +91,10 @@ The one-colour themes draw every graph line in the same colour, so each line
 has its own style: voltage thin and dimmer, current bright and thicker, power
 dashed. The legend names them.
 
+Power is dashed in the colour themes too. With the supply holding a steady
+voltage, power is just current scaled, so the two lines land on the same
+pixels — the dashes let the current line show through.
+
 A change shows on stream within a reading or two. The page doesn't need
 reloading in OBS.
 

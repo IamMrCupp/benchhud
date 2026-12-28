@@ -8,6 +8,7 @@ import pytest
 
 from benchhud.config import Config, load
 from benchhud.overlay.instrument_theme import (
+    COLOUR_LINE_STYLES,
     DEFAULT_LAYOUT,
     DEFAULT_THEME,
     LAYOUTS,
@@ -15,6 +16,7 @@ from benchhud.overlay.instrument_theme import (
     THEMES,
     css_variables,
     layout,
+    line_styles,
     page_theme,
     resolve,
     rgba,
@@ -130,3 +132,13 @@ def test_a_wrong_kind_of_theme_value_keeps_the_default(tmp_path) -> None:
     cfg = load(path)
     assert cfg.telemetry_overlay.theme == "graphite"
     assert cfg.telemetry_overlay.layout == "strip"
+
+
+def test_power_is_dashed_in_every_theme():
+    """At a steady voltage power normalises onto the current line; solid, it
+    would hide current wherever it's drawn last (#612)."""
+    assert line_styles(True) is MONO_LINE_STYLES
+    assert line_styles(False) is COLOUR_LINE_STYLES
+    for mono in (True, False):
+        v, a, w = line_styles(mono)
+        assert w[1] and not a[1] and not v[1]
