@@ -89,18 +89,21 @@ def _filters_used(monkeypatch, frame, size) -> list[int]:
     return used
 
 
-def test_a_small_shrink_is_bilinear_and_a_big_one_averages(monkeypatch) -> None:
+def test_a_small_shrink_is_bilinear_and_a_bigger_one_averages(monkeypatch) -> None:
     import cv2
 
     # The bench's side-by-side composite into the 1280x720 output: 0.94 (#636).
     composite = np.zeros((540, 1365, 3), dtype=np.uint8)
     assert _filters_used(monkeypatch, composite, (1280, 720)) == [cv2.INTER_LINEAR]
-    # Exactly half still skips no pixel.
-    assert _filters_used(monkeypatch, np.zeros((540, 960, 3), np.uint8), (480, 270)) == [
+    # Right at the line.
+    assert _filters_used(monkeypatch, np.zeros((100, 1000, 3), np.uint8), (900, 90)) == [
         cv2.INTER_LINEAR
     ]
-    # Past half, bilinear would skip pixels: average instead.
-    assert _filters_used(monkeypatch, np.zeros((1080, 1920, 3), np.uint8), (640, 360)) == [
+    # A 1080p scope fitted to 720p (0.67): bilinear would moiré fine text.
+    assert _filters_used(monkeypatch, np.zeros((1080, 1920, 3), np.uint8), (1280, 720)) == [
+        cv2.INTER_AREA
+    ]
+    assert _filters_used(monkeypatch, np.zeros((100, 1000, 3), np.uint8), (890, 89)) == [
         cv2.INTER_AREA
     ]
     # Growing (the scope feed from a 960x540 live frame) was bilinear already.
