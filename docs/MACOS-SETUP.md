@@ -102,8 +102,6 @@ in OBS and toggle output off/on in benchhud's Preferences.
 
 ## Not covered
 
-- **Windows.** No backend yet — the status bar says so. Tracked as a committed
-  target, not a maybe.
 - **Other virtual-camera apps** (CamTwist, mmhmm, etc.). benchhud targets OBS's
   extension specifically. Another extension whose sink accepts external frames
   would be a small addition to `output/cmio.py`; none is planned.

@@ -24,10 +24,12 @@ appearance = "dark"
 level = "INFO" # DEBUG | INFO | WARNING | ERROR
 
 [output]
-# Composited virtual-camera output. Linux only: benchhud writes RGB24 frames
-# straight to a v4l2loopback node, which OBS then reads as a camera.
+# Composited virtual-camera output, read by Castwright or OBS as a camera.
+# Linux: frames go straight to a v4l2loopback node (BGR24, or RGB24 if that's
+# all the node takes), so `device` is that node:
 #   sudo modprobe v4l2loopback exclusive_caps=1 card_label=benchhud
-# Off until the pipeline lands (Phase 1).
+# macOS: OBS's camera extension (docs/MACOS-SETUP.md). Windows: softcam, which
+# the installer ships (docs/WINDOWS-SETUP.md). Both ignore `device`.
 enabled = false
 device = "/dev/video10" # the loopback node, not a real camera
 width = 1280

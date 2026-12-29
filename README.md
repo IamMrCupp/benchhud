@@ -3,7 +3,8 @@
 A heads-up display for a microsoldering repair bench. It fuses a live microscope
 feed with a thermal overlay — so the component that's cooking lights up on the
 scope image, labeled with its temperature — reads your bench instruments over
-serial, and pushes the whole composite out as a virtual camera for OBS.
+serial, and pushes the whole composite out as a virtual camera for Castwright
+or OBS.
 
 It started as "I want to see which part is overheating without looking away from
 the scope" and turned into the bench's command center.
@@ -14,12 +15,12 @@ the scope" and turned into the bench's command center.
 glows — on the scope image, with the rest of the board left alone.*
 
 > **Status: running on the reference bench.** Scope capture, the thermal
-> overlay with real temperatures, and virtual-camera output into OBS all run
-> there on Ubuntu, and macOS virtual-camera output is verified on real hardware
-> too. Still off-hardware: the OWON's write commands, and the Windows build —
-> its terminal panel and its virtual camera both pass on CI's Windows runner,
-> where a DirectShow reader gets the HUD's picture back byte for byte, but no
-> Windows bench has run either and nobody has watched it in OBS there. Releases
+> overlay with real temperatures, OWON control, and virtual-camera output into
+> the stream all run there on Ubuntu, and macOS virtual-camera output is
+> verified on real hardware too. Still off-hardware: the Windows build — its
+> terminal panel and its virtual camera both pass on CI's Windows runner, where
+> a DirectShow reader gets the HUD's picture back byte for byte, but no Windows
+> bench has run either and nobody has watched it in OBS there. Releases
 > land often, so expect the odd rough edge.
 
 ## What it does
@@ -134,9 +135,10 @@ made up, down to the customer.*
 
 ![OBS's program scene: the overhead bench camera, with a second camera inset and a shop logo top-left, the job card across the top, and the meter and power graph in the top-right corner](docs/images/stream.jpg)
 
-*What the stream gets. The job card, the meter and the power graph are
-benchhud's browser sources, each placed on its own. Everything else — both
-cameras, the logos, the viewer count — is OBS's own. Supply's off here, so the
+*What the stream gets, from when the bench streamed with OBS (it runs
+Castwright now). The job card, the meter and the power graph are benchhud's
+browser sources, each placed on its own. Everything else — both cameras, the
+logos, the viewer count — is the streaming app's own. Supply's off here, so the
 volts, amps and watts read zero.*
 
 ![The Find chip dialog with the mark X1=6A typed in and two candidate chips listed, beside the chip panel showing the picked part](docs/images/chips.png)
