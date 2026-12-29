@@ -20,7 +20,9 @@ from pathlib import Path
 from benchhud.flash.flashrom import DumpResult, FlashError, LineSink, Runner, read_twice
 
 _MEMORY = re.compile(r"^(?:Code )?[Mm]emory:\s*(\d+)\s*(?:Bytes|bytes)", re.MULTILINE)
-_MISMATCH = re.compile(r"Chip ID mismatch: expected (0x[0-9A-Fa-f]+), got (0x[0-9A-Fa-f]+)")
+_MISMATCH = re.compile(
+    r"(?:Chip ID mismatch|Invalid Chip ID): expected (0x[0-9A-Fa-f]+), got (0x[0-9A-Fa-f]+)"
+)
 _NOISE = ("Found T", "Warning:", "Expected", "Found  ", "Device code", "Serial code")
 
 
@@ -63,6 +65,14 @@ def chip_info(runner: Runner, command: str, name: str) -> ChipInfo:
     return ChipInfo(name, int(found.group(1)))
 
 
+def _no_answer(got: str | None) -> bool:
+    """All 0s or all Fs, at any width minipro prints (``0x0000``, ``0x00FF``, ``0xFFFFFF``)."""
+    if got is None:
+        return False
+    digits = got[2:].upper().lstrip("0")
+    return not digits or (set(digits) == {"F"} and len(digits) % 2 == 0)
+
+
 @dataclass(frozen=True)
 class IdCheck:
     ok: bool
@@ -72,10 +82,11 @@ class IdCheck:
     def describe(self, name: str) -> str:
         if self.ok:
             return f"The chip answers as a {name}."
-        if self.got in ("0x0000", "0x000000", "0xFFFF", "0xFFFFFF", "0xFFFFFFFF"):
+        if _no_answer(self.got):
             return (
-                f"No chip answered (got {self.got}). Check it's seated, pin 1 is at "
-                "the lever end, and the package matches the name."
+                f"No chip answered (got {self.got}). Check it's seated, pin 1 is where "
+                "the outline on the programmer's case puts it (the USB end on a T48), "
+                "and the package matches the name."
             )
         return (
             f"The chip's ID is {self.got}, but a {name} should be {self.expected}. "
