@@ -342,6 +342,19 @@ follows the release instead of waiting for the tap's daily check. That step uses
 `RELEASE_PLEASE_PAT`, which needs **Actions: write** on the tap; if it can't
 start the workflow the release still stands and the daily check catches up.
 
+**Discord.** The last job in `release-please.yml` posts a release to the
+Discord `#releases` channel once its installers are attached — only a release
+with a **Features** section, since every fix ships one too. The post is the
+version, the feature lines, a count of everything else and the link. It skips
+drafts and pre-releases and can't ping anyone. It needs the
+`DISCORD_RELEASES_WEBHOOK` repo secret, the webhook's address; without it the
+job says so and passes, which is where forks land. Anyone with the address can
+post as the webhook, so treat it like a password. A manual run of
+`release-please.yml` asks Discord whether the webhook exists and posts nothing.
+If the job fails the release still stands: look in the channel first, since a
+timeout can hide a post that worked, then use **Re-run failed jobs**.
+`scripts/release/test-announce-discord.sh` tests the script, and CI runs it.
+
 **On a Mac, recreate the bundle for a release build.** Briefcase writes the
 version into `Info.plist` only at `create`, like the entitlements above, so
 `update` + `build` after a version bump still produce an app that says the old
