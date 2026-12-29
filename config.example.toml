@@ -24,19 +24,22 @@ appearance = "dark"
 level = "INFO" # DEBUG | INFO | WARNING | ERROR
 
 [output]
-# Composited virtual-camera output. Linux only: benchhud writes RGB24 frames
-# straight to a v4l2loopback node, which OBS then reads as a camera.
-#   sudo modprobe v4l2loopback exclusive_caps=1 card_label=benchhud
-# Off until the pipeline lands (Phase 1).
+# Composited virtual-camera output, read by Castwright or OBS as a camera.
+# Linux: frames go straight to a v4l2loopback node (BGR24, or RGB24 if that's
+# all the node takes), so `device` is that node:
+#   sudo modprobe v4l2loopback exclusive_caps=1 card_label=benchhud video_nr=10
+# macOS: OBS's camera extension (docs/MACOS-SETUP.md). Windows: softcam, which
+# the installer ships (docs/WINDOWS-SETUP.md). Both ignore `device`.
 enabled = false
 device = "/dev/video10" # the loopback node, not a real camera
 width = 1280
 height = 720
 # The whole frame loop runs at this rate while the output is on: capture,
-# compose and publish. Lower leaves more CPU for OBS on the same box. 1-60.
+# compose and publish. Lower leaves more CPU for the streaming app on the
+# same box. 1-60.
 fps = 15
-# Extra feeds so OBS can lay the cameras out itself (Linux, one loopback node
-# each; see docs/BENCH-SETUP.md). Blank = off.
+# Extra feeds so the streaming app can lay the cameras out itself (Linux, one
+# loopback node each; see docs/BENCH-SETUP.md). Blank = off.
 scope_device = ""   # e.g. "/dev/video12": the scope alone, at width x height
 thermal_device = "" # e.g. "/dev/video13": the thermal alone, its own shape at the same height
 

@@ -183,19 +183,20 @@ story.
 
 ### Download it from a release (the normal way)
 
-Every release carries its installers: the `.deb` and the Windows MSI are
-attached to the GitHub Release (`release-assets.yml`). They're built by the
-same CI jobs every PR runs, at the release tag, including the clean-container
-install check.
+Every release carries its installers: the `.deb`, the Windows MSI and the
+macOS `.dmg` are attached to the GitHub Release (`release-assets.yml`). They're
+built at the release tag by the jobs a `full-ci` PR runs, plus the release-only
+signing and notarization for the `.dmg`. The `.deb` gets the clean-container
+install check, the MSI a clean-runner install.
 
 ```sh
 gh release download --repo IamMrCupp/benchhud --pattern '*.deb' --dir dist
 sudo apt install ./dist/benchhud_*.deb
 ```
 
-The Mac app isn't attached. CI's build is ad-hoc signed, and macOS ties camera
-permission to the signature, so the one to install is the Developer ID build
-from *Build (macOS)* above.
+The release `.dmg` is Developer ID signed and notarized, so it's the Mac build
+to install. macOS ties camera permission to the signature, which is why the
+ad-hoc signed app a `full-ci` PR uploads isn't.
 
 For a release made before this existed, run **release-assets** from the
 Actions tab with the tag (or `gh workflow run release-assets.yml -f tag=v0.3.0`).
@@ -370,9 +371,10 @@ sources.
 - **The icons** are `packaging/icons/benchhud.icns` (macOS) and
   `benchhud-<size>.png` (Linux), generated from `src/benchhud/resources/icon.png`
   by `scripts/make_icns.sh`. Rerun that script if the PNG changes.
-- **CI builds every package on every PR:** the Ubuntu `.deb` (#192) and the
-  Windows MSI (#207) are built and install-verified; the macOS app (#206) is
-  built, checked to start, and uploaded as **benchhud-macos**. That one is
-  ad-hoc signed, so it isn't the build to install: the camera grant follows the
-  signature. Sign locally with the Developer ID for that (above).
-- **Signed in CI too:** a release or a manual run signs and notarizes the macOS app and attaches the `.dmg` (#173), with the ticket stapled to the image and to the app inside it (#426).
+- **CI builds every package** (see *What CI builds when* for which runs): the
+  Ubuntu `.deb` (#192) and the Windows MSI (#207) are built and
+  install-verified; the macOS app (#206) is built, checked to start, and
+  uploaded as **benchhud-macos**. On a `full-ci` PR that's an ad-hoc signed
+  zip, so it isn't the build to install: the camera grant follows the signature. Install the release
+  `.dmg`, or sign locally with the Developer ID (above).
+- **Signed in CI too:** a release or a manual run signs and notarizes the macOS app; `release-assets` attaches the `.dmg` to a release (#173), with the ticket stapled to the image and to the app inside it (#426).

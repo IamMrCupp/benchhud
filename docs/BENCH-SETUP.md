@@ -1,11 +1,12 @@
 # Bench setup (Linux)
 
 Bringing benchhud up on the repair bench: identify the cameras and the
-instrument, create the virtual-camera output OBS reads, and point the config at
-them. Linux is the reference bench, so this is the most-tested path. On a Mac
-the cameras and instrument work the same but output goes into OBS's own virtual
-camera instead of a loopback node — see [MACOS-SETUP.md](MACOS-SETUP.md). Windows
-has no output backend yet.
+instrument, create the virtual-camera output your streaming app (Castwright or
+OBS) reads, and point the config at them. Linux is the reference bench, so this
+is the most-tested path. On a Mac the cameras and instrument work the same but
+output goes into OBS's own virtual camera instead of a loopback node — see
+[MACOS-SETUP.md](MACOS-SETUP.md). On Windows it goes out through softcam, a
+DirectShow camera the installer ships — see [WINDOWS-SETUP.md](WINDOWS-SETUP.md).
 
 > **The guided way.** If benchhud came from the bench apt repo,
 > [`bench-setup`](https://github.com/IamMrCupp/bench-suite#readme) does the host
