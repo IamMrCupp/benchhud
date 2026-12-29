@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.43.1](https://github.com/IamMrCupp/benchhud/compare/v0.43.0...v0.43.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **overlay:** fill the width in one-colour themes too, and redraw the graph after a resize ([200beb4](https://github.com/IamMrCupp/benchhud/commit/200beb43f104d8e01e7c3fbd54c6273f774859eb))
+* **overlay:** keep the instrument one size whatever the DMM reads, and let its graph shrink to fit ([00c5a9d](https://github.com/IamMrCupp/benchhud/commit/00c5a9d1bbaa3e8beaa4fad16645ee20729944aa))
+
 ## [0.43.0](https://github.com/IamMrCupp/benchhud/compare/v0.42.2...v0.43.0) (2026-12-29)
 
 
