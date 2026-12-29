@@ -36,8 +36,12 @@ let caseScale = 1;
 let fitTarget = null;
 let fitPlot = null;
 
-// The least a graph is squeezed to, in CSS pixels, before the case scales down.
-const MIN_PLOT = 48;
+// The graph last drawn, so a refit can draw it again at its new size.
+let lastGraph = null;
+
+// The least a graph is squeezed to, in CSS pixels, before the case scales down:
+// a third of its height, which leaves room for a one-colour theme's legend line.
+const MIN_PLOT = 32;
 
 // `plot` is the graph that may give up height: in a source too short for the
 // case at full width, the graph gets shorter so the case still fills the width
@@ -80,6 +84,8 @@ function refit() {
   const reading = fitTarget.querySelector("[data-dmm-value]");
   if (reading) fitReading(reading);
   fitToSource(fitTarget, fitPlot);
+  // The graph may have a new height, and its old bitmap would be stretched to it.
+  if (lastGraph) drawGraph(lastGraph.canvas, lastGraph.data);
 }
 
 if (typeof window.addEventListener === "function") window.addEventListener("resize", refit);
@@ -159,6 +165,7 @@ function cssVar(name, fallback) {
 // The trend: grid, the known-good curve (#263), then V, A, W. Each line is
 // already normalised (x, y in 0..1, its own vertical range).
 function drawGraph(canvas, data) {
+  lastGraph = { canvas, data };
   const ratio = (window.devicePixelRatio || 1) * Math.max(1, caseScale);
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = Math.round(w * ratio);

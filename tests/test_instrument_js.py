@@ -218,8 +218,8 @@ def test_the_graph_gives_up_height_so_the_case_fills_a_short_source(run) -> None
     assert tall == {"scale": 1, "plot": 96}  # room to spare: untouched
     assert short["scale"] == pytest.approx(427 / 384)  # the full width...
     assert (198 + short["plot"]) * short["scale"] == pytest.approx(280, abs=0.1)  # ...and height
-    assert tiny["plot"] == 48  # squeezed no further, so the case scales down
-    assert tiny["scale"] == pytest.approx(100 / (198 + 48))
+    assert tiny["plot"] == 32  # squeezed no further, so the case scales down
+    assert tiny["scale"] == pytest.approx(100 / (198 + 32))
 
 
 def test_the_graph_gets_its_height_back_in_a_taller_source(run) -> None:
@@ -247,3 +247,33 @@ def test_no_glyph_or_reading_can_size_the_dmm_line() -> None:
     assert "line-height: 1.1;" in css.split("\n.digits {", 1)[1].split("}", 1)[0]
     laid_over = css.split(".dmm .digits .ghost,\n.dmm .digits .lit {", 1)[1].split("}", 1)[0]
     assert "position: absolute;" in laid_over
+
+
+def test_a_one_colour_theme_fills_the_same_source(run) -> None:
+    """Its legend line takes 18 px more, and there's still graph enough to give up."""
+    [did] = run(fitWithPlot={"width": 384, "rest": 216, "plot": 96, "sources": [[443, 296]]})[
+        "fitWithPlot"
+    ]
+    assert did["scale"] == pytest.approx(427 / 384)
+
+
+def test_a_resize_refits_the_graph_and_draws_it_again(run) -> None:
+    """With no new message to redraw it, the old bitmap would be stretched."""
+    fit = {"width": 384, "rest": 198, "plot": 96, "graph": _graph("graphite")}
+    shorter = run(fitWithPlot={**fit, "sources": [[400, 360]], "resized": [443, 296]})["resized"]
+    assert shorter["plot"] < 96
+    assert shorter["bitmap"] == shorter["expected"]
+    taller = run(fitWithPlot={**fit, "sources": [[443, 296]], "resized": [400, 360]})["resized"]
+    assert taller["plot"] == taller["bitmap"] == 96
+
+
+def test_the_meter_fits_its_reading_as_it_draws_it(run) -> None:
+    readout = dict.fromkeys(("voltage", "current", "power", "max_current"), "0.00")
+    readout |= {"dmm_mode": "VOLT:DC", "dmm_value": "-0.00123V", "dmm_unit": ""}
+    did = run(meter={"room": 200, "lit": 250, "readout": readout})
+    assert did["meter"] == "scale(0.800)"
+
+
+def test_the_instrument_page_fits_its_graph_before_drawing_it() -> None:
+    page = files("benchhud.resources").joinpath("web", "instrument.html").read_text("utf-8")
+    assert 0 < page.index("fitToSource(CASE, canvas);") < page.index("drawGraph(canvas,")

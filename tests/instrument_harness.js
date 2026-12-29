@@ -156,6 +156,17 @@ if (scenario.fitWithPlot) {
     const scale = vm.runInContext("fitToSource", sandbox)(el, plot);
     return { scale, plot: plot.clientHeight };
   });
+  if (f.graph) {
+    // Drawn, then the source changes under it with no new message.
+    const canvas = plot;
+    canvas.clientWidth = 300;
+    canvas.getContext = context;
+    vm.runInContext("drawGraph", sandbox)(canvas, f.graph);
+    [sandbox.window.innerWidth, sandbox.window.innerHeight] = f.resized;
+    hooks.resize();
+    const ratio = Math.max(1, vm.runInContext("caseScale", sandbox));
+    out.resized = { plot: plot.clientHeight, bitmap: canvas.height, expected: Math.round(plot.clientHeight * ratio) };
+  }
 }
 if (scenario.readings) {
   const parts = { ".room": element({ offsetWidth: scenario.readings.room }), ".lit": element(), ".ghost": element() };
@@ -165,5 +176,13 @@ if (scenario.readings) {
     vm.runInContext("fitReading", sandbox)(el);
     return [parts[".lit"].style.transform, parts[".ghost"].style.transform];
   });
+}
+if (scenario.meter) {
+  // renderMeter end to end, with a reading laid out `lit` wide in `room`.
+  const digits = () => element({ parts: { ".lit": element({ offsetWidth: scenario.meter.lit }), ".ghost": element(), ".room": element({ offsetWidth: scenario.meter.room }) } });
+  const parts = { "[data-dmm-mode]": element(), "[data-dmm-value]": digits(), "[data-dmm-unit]": element() };
+  for (const q of ["voltage", "current", "power", "max_current"]) parts[`[data-q="${q}"]`] = digits();
+  vm.runInContext("renderMeter", sandbox)(element({ parts }), { readout: scenario.meter.readout });
+  out.meter = parts["[data-dmm-value]"].parts[".lit"].style.transform;
 }
 process.stdout.write(JSON.stringify(out));
