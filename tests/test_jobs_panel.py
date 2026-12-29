@@ -88,6 +88,28 @@ def test_save_writes_detail_back(qtbot, store) -> None:
     assert saved.status == JobStatus.IN_PROGRESS
 
 
+def test_a_save_keeps_a_long_fault_line_with_emoji(qtbot, store) -> None:
+    """The CLI takes 120 characters; saving another field mustn't shorten them (#648)."""
+    fault = "x" * 119 + "\U0001f525"
+    job = store.create_job("board", fault=fault)
+    panel = JobsPanel(store)
+    qtbot.addWidget(panel)
+    panel.select_job(job.id)
+    panel.serial_edit.setText("SN-42")
+    panel.save_current()
+    assert store.get_job(job.id).fault == fault
+
+
+def test_deselecting_clears_the_fault_line(qtbot, store) -> None:
+    job = store.create_job("board", fault="dead")
+    panel = JobsPanel(store)
+    qtbot.addWidget(panel)
+    panel.select_job(job.id)
+    store.delete_job(job.id)
+    panel.refresh_jobs()
+    assert panel.fault_edit.text() == ""
+
+
 def test_add_note_appends_to_timeline(qtbot, store) -> None:
     job = store.create_job("board")
     panel = JobsPanel(store)

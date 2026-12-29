@@ -75,6 +75,12 @@ def test_import_creates_a_linked_job(store) -> None:
     assert job.external_ref == "T-100"
 
 
+def test_import_never_fills_the_on_air_fault_line(store) -> None:
+    """Symptoms can carry what a customer said; the fault line is on stream (#648)."""
+    assert import_ticket(store, _ticket()).fault == ""
+    assert import_ticket(store, _ticket()).fault == ""  # nor on a re-import
+
+
 def test_import_is_idempotent(store) -> None:
     first = import_ticket(store, _ticket())
     second = import_ticket(store, _ticket())  # re-syncing the queue

@@ -34,7 +34,6 @@ from PySide6.QtWidgets import (
 )
 
 from benchhud.boards.library import BoardFile, BoardLibrary
-from benchhud.browser_sources.control import FIELD_LIMITS
 from benchhud.jobs.capture import CaptureContext, capture_to_job
 from benchhud.jobs.report import export_report
 from benchhud.jobs.store import Job, JobStatus, JobStore
@@ -179,9 +178,9 @@ class JobsPanel(Panel):
         self.customer_edit = QLineEdit()
         self.symptoms_edit = QPlainTextEdit()
         self.symptoms_edit.setMaximumHeight(60)
-        # Goes on air, so the label and the tooltip both say so (#648).
+        # Goes on air, so the label and the tooltip both say so (#648). No length
+        # limit: Qt counts an emoji as two, so one would cut text the CLI took.
         self.fault_edit = QLineEdit()
-        self.fault_edit.setMaxLength(FIELD_LIMITS["fault"])
         self.fault_edit.setPlaceholderText("What's wrong, in a few words")
         self.fault_edit.setToolTip(
             "Shown on the stream's job card. Leave out names and anything private."

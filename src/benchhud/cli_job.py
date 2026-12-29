@@ -54,6 +54,8 @@ OLDER_APP = (
     "it was started before an upgrade, so restart it"
 )
 
+FIELD_NEWER_THAN_APP = "The benchhud that's running was started before an upgrade, so restart it"
+
 
 class JobCommandError(Exception):
     """The command didn't happen; the message says why."""
@@ -97,6 +99,9 @@ def call_app(
         raise JobCommandError(OLDER_APP)
     if response.status != http.client.OK or not isinstance(reply, dict):
         detail = reply.get("error") if isinstance(reply, dict) else None
+        if isinstance(detail, str) and detail.startswith("can't set "):
+            # We only send fields we know, so the app is from before one of them.
+            detail = f"{detail}. {FIELD_NEWER_THAN_APP}"
         raise JobCommandError(detail or f"benchhud answered {response.status}")
     return reply
 
