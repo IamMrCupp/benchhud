@@ -95,6 +95,15 @@ def test_chip_info_gives_the_size() -> None:
         minipro.chip_info(FakeMinipro(), "minipro", "NOPE")
 
 
+def test_no_answer_points_pin_1_at_the_t48s_usb_end() -> None:
+    # The T48's case outline puts pin 1 at the USB end (#643); the lever end
+    # is the T76's. An empty T48 reads 0xFFFFFF, an empty T76 0x0000.
+    for got in ("0x0000", "0xFFFFFF"):
+        text = minipro.IdCheck(ok=False, expected="0xEF4017", got=got).describe("X")
+        assert "No chip answered" in text
+        assert "USB end on a T48" in text and "lever" not in text
+
+
 def test_id_check_three_ways() -> None:
     name = "W25Q64BV@SOIC8"
     ok = minipro.check_id(FakeMinipro(), "minipro", name, lambda _l: None)

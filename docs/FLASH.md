@@ -76,8 +76,10 @@ The difference: minipro can't detect a chip, so you tell it.
    the last chip.
 2. **Check ID** reads the chip's ID and says one of three things:
    - it matches;
-   - no chip answered (`0x0000`): seating, pin 1 at the lever end, or the wrong
-     package;
+   - no chip answered (`0x0000` or `0xFFFFFF`, depending on the programmer):
+     seating, pin 1 the wrong way, or the wrong package. Follow the outline
+     moulded on the programmer's case: on a T48 it puts pin 1 at the USB end,
+     not the lever;
    - it's a different part, with both IDs, so you can pick the right one.
 3. **Read backup**, **Write…**, **Erase…** as on the Flash panel.
 

@@ -74,8 +74,9 @@ class IdCheck:
             return f"The chip answers as a {name}."
         if self.got in ("0x0000", "0x000000", "0xFFFF", "0xFFFFFF", "0xFFFFFFFF"):
             return (
-                f"No chip answered (got {self.got}). Check it's seated, pin 1 is at "
-                "the lever end, and the package matches the name."
+                f"No chip answered (got {self.got}). Check it's seated, pin 1 is where "
+                "the outline on the programmer's case puts it (the USB end on a T48), "
+                "and the package matches the name."
             )
         return (
             f"The chip's ID is {self.got}, but a {name} should be {self.expected}. "
