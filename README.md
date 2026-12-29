@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logos/icon.svg" alt="Bench HUD" width="128">
+</p>
+
 # benchhud
 
 A heads-up display for a microsoldering repair bench. It fuses a live microscope
