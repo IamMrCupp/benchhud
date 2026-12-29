@@ -230,6 +230,21 @@ def test_set_changes_only_the_fields_named(served) -> None:
     assert bench.jobs[0] == replace(before, board_id="820-01700", status="waiting")
 
 
+def test_the_fault_line_is_set_shown_back_and_cleared(served) -> None:
+    """It's written for the stream, so unlike symptoms it comes back (#648)."""
+    _, server, control, _ = served
+    for fault in ("Won't power up", ""):
+        status, data = _request(
+            server,
+            "POST",
+            "/control/jobs/set",
+            token=control.token,
+            body={"id": 1, "fault": fault},
+        )
+        assert status == 200
+        assert json.loads(data)["job"]["fault"] == fault
+
+
 def test_set_can_clear_a_field(served) -> None:
     bench, server, control, _ = served
     ok = _request(
@@ -525,6 +540,29 @@ def test_cli_new_with_fields_and_set(served, capsys) -> None:
     assert cli_job.main(["list"], control_file) == 0
     listing = capsys.readouterr().out
     assert not [word for word in ("Sam Roe", "SN-WRITTEN-9", "no tone", *PII) if word in listing]
+
+
+def test_cli_writes_the_fault_line(served) -> None:
+    bench, _server, _control, control_file = served
+    assert cli_job.main(["new", "PreSonus", "--fault", "Won't power up"], control_file) == 0
+    assert bench.jobs[-1].fault == "Won't power up"
+    assert cli_job.main(["set", "2", "--fault", "Shorted input cap"], control_file) == 0
+    assert bench.jobs[-1].fault == "Shorted input cap"
+    assert cli_job.main(["set", "2", "--fault", ""], control_file) == 0
+    assert bench.jobs[-1].fault == ""
+
+
+def test_cli_says_restart_when_the_app_predates_a_field(served, capsys, monkeypatch) -> None:
+    """Upgraded, but the HUD still running is the old one (#648)."""
+    _, _server, _control, control_file = served
+
+    def refuse(raw: dict) -> dict:
+        raise ValueError("can't set fault; the fields are device, board_id")
+
+    monkeypatch.setattr("benchhud.browser_sources.server.clean_fields", refuse)
+    assert cli_job.main(["set", "1", "--fault", "dead"], control_file) == cli_job.EXIT_FAILED
+    err = capsys.readouterr().err
+    assert "can't set fault" in err and "restart it" in err
 
 
 def test_cli_rejects_a_status_the_store_does_not_know(served, capsys) -> None:

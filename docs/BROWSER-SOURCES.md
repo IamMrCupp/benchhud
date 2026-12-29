@@ -30,7 +30,7 @@ panel URLs.
 | `http://127.0.0.1:8780/panel/instrument` | The meter and the trend as one instrument: DMM line, the V / A / W / max-current readouts and the graph in one case. The one to use if they sit together. |
 | `http://127.0.0.1:8780/panel/meter` | The meter on its own: DMM line plus the V / A / W / max-current readouts. |
 | `http://127.0.0.1:8780/panel/graph` | The live V / A / W trend on its own, with the live values in its legend. Each line gets its own vertical range, as the on-stream graph does. History length follows *Graph history* in Preferences. |
-| `http://127.0.0.1:8780/panel/job` | The selected job: device, board number, ticket ref, status. Empty when no job is selected. The card is a fixed 360 × 96, centred across the page; size the source 400 × 200. |
+| `http://127.0.0.1:8780/panel/job` | The selected job: device, board number, ticket ref, status, and what's wrong if you've written it. Empty when no job is selected. The card is 360 × 96, taller with a fault line, centred across the page; size the source 400 × 200. |
 | `http://127.0.0.1:8780/panel/nowplaying` | What's playing on the bench: artwork, title, artist. Slides in on each new track, hides while paused. Linux. See below. |
 
 In OBS: **+** → **Browser** → paste a URL. Every page has a transparent
@@ -130,6 +130,22 @@ Settings under `[now_playing]`: `enabled`, `hide_when_paused`, and `label`
 
 Linux only. macOS has no public API for what's playing.
 
+## What's wrong, on the job card
+
+The card can say what's wrong as well as what's on the bench — "Won't power up,
+power brick tests clean". Write it in the **On stream** field in the Jobs panel, or
+from a terminal:
+
+```
+benchhud job set 12 --fault "Won't power up, power brick tests clean"
+```
+
+Two lines at most, then it's cut with an ellipsis. Change it as you find things and
+the card follows. Leave it empty and the card looks like it always did.
+
+It's a separate field from the symptoms, and nothing fills it in for you. Whatever
+you type there goes on air — so no names.
+
 ## The credit on the job card
 
 The job card carries a small "benchhud" in its corner, so the stream says what
@@ -139,7 +155,7 @@ the job card's address in OBS.
 ## What goes on air
 
 **The job card never carries the customer.** It sends a fixed list of fields
-(`id`, `device`, `board_id`, `status`, `external_ref`) rather than hiding the
+(`id`, `device`, `board_id`, `status`, `external_ref`, `fault`) rather than hiding the
 ones that shouldn't go, so a field added to jobs later stays off stream until
 someone decides otherwise. The serial number and the symptoms stay off too: a
 serial identifies an owner, and symptoms are free text typed from what the

@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     external_ref TEXT,
-    board_id TEXT
+    board_id TEXT,
+    fault TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS job_notes (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,7 +75,16 @@ CREATE TABLE IF NOT EXISTS app_state (
 _SELECTED_JOB = "selected_job"
 
 # Fields a caller may update on a job (whitelist — never interpolate raw input).
-_UPDATABLE = ("device", "serial", "customer", "symptoms", "status", "external_ref", "board_id")
+_UPDATABLE = (
+    "device",
+    "serial",
+    "customer",
+    "symptoms",
+    "status",
+    "external_ref",
+    "board_id",
+    "fault",
+)
 
 
 class JobStatus(StrEnum):
@@ -104,6 +114,9 @@ class Job:
     # The board's part number (e.g. 820-00239) — non-PII, and the key the board
     # library resolves against. Stored locally so it works with intake offline.
     board_id: str | None = None
+    # What's wrong, written for the stream's job card (#648). Never filled from
+    # ``symptoms`` or a ticket: those can carry what a customer said.
+    fault: str = ""
 
 
 @dataclass(frozen=True)
@@ -178,6 +191,7 @@ class JobStore:
         self._add_column_if_missing("job_notes", "attachment", "TEXT")
         self._add_column_if_missing("jobs", "external_ref", "TEXT")
         self._add_column_if_missing("jobs", "board_id", "TEXT")
+        self._add_column_if_missing("jobs", "fault", "TEXT NOT NULL DEFAULT ''")
 
     def _add_column_if_missing(self, table: str, column: str, decl: str) -> None:
         rows = self._conn.execute(f"PRAGMA table_info({table})").fetchall()
@@ -207,13 +221,25 @@ class JobStore:
         status: str = JobStatus.OPEN,
         external_ref: str | None = None,
         board_id: str | None = None,
+        fault: str = "",
     ) -> Job:
         stamp = self._now()
         cur = self._conn.execute(
             "INSERT INTO jobs (device, serial, customer, symptoms, status,"
-            " created_at, updated_at, external_ref, board_id)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (device, serial, customer, symptoms, str(status), stamp, stamp, external_ref, board_id),
+            " created_at, updated_at, external_ref, board_id, fault)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                device,
+                serial,
+                customer,
+                symptoms,
+                str(status),
+                stamp,
+                stamp,
+                external_ref,
+                board_id,
+                fault,
+            ),
         )
         self._conn.commit()
         job = self.get_job(int(cur.lastrowid))
@@ -551,4 +577,5 @@ def _job(row: sqlite3.Row) -> Job:
         updated_at=row["updated_at"],
         external_ref=row["external_ref"],
         board_id=row["board_id"],
+        fault=row["fault"],
     )

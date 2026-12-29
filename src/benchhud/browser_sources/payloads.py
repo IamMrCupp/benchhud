@@ -10,7 +10,8 @@ than dropping the ones that mayn't, so a column added to :class:`Job` later
 stays off stream until someone decides otherwise. ``customer`` never goes, per
 the on-air rule (PII-out is the only composite exclusion); ``serial`` and
 ``symptoms`` stay off too, since a device serial identifies an owner and
-symptoms are free text typed from a customer's description.
+symptoms are free text typed from a customer's description. ``fault`` is the one
+that goes: what's wrong, written for the stream (#648).
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from benchhud.overlay.telemetry import MeterReadout
 from benchhud.palette import SeriesPalette, palette
 
 #: The only job fields a browser source ever sees.
-JOB_FIELDS = ("id", "device", "board_id", "status", "external_ref")
+JOB_FIELDS = ("id", "device", "board_id", "status", "external_ref", "fault")
 
 
 def meter_payload(

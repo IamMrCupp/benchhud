@@ -84,6 +84,7 @@ def test_job_card_never_carries_the_customer() -> None:
         symptoms="Jane says it died after a swim",
         external_ref="T-1042",
         board_id="820-02020",
+        fault="Won't power up",
     )
     card = job_payload(job)["job"]
     assert set(card) == set(JOB_FIELDS)
@@ -93,6 +94,16 @@ def test_job_card_never_carries_the_customer() -> None:
     assert card["device"] == "iPhone 12"
     assert card["board_id"] == "820-02020"
     assert card["external_ref"] == "T-1042"
+    assert card["fault"] == "Won't power up"
+    store.close()
+
+
+def test_symptoms_never_stand_in_for_the_fault_line() -> None:
+    """A job with symptoms and no fault says nothing about either on stream (#648)."""
+    store = JobStore(":memory:")
+    card = job_payload(store.create_job("iPhone 12", symptoms="Jane dropped it"))["job"]
+    assert card["fault"] == ""
+    assert "Jane" not in json.dumps(card)
     store.close()
 
 
@@ -275,6 +286,17 @@ def test_the_job_card_carries_a_credit_that_can_be_turned_off(served) -> None:
     assert '.get("credit") === "0"' in html
     _, css = _get(server, "/static/panel.css")
     assert ".job .credit" in css.decode()
+
+
+def test_the_job_card_grows_only_for_a_fault_line(served) -> None:
+    """Hidden without one, two lines at most with one (#648)."""
+    _, server = served
+    _, page = _get(server, "/panel/job")
+    assert '<div class="fault hidden" id="fault"></div>' in page.decode()
+    _, css = _get(server, "/static/panel.css")
+    text = css.decode()
+    assert "height: auto;" in text.split(".job.has-fault {", 1)[1].split("}", 1)[0]
+    assert "-webkit-line-clamp: 2;" in text.split(".job .fault {", 1)[1].split("}", 1)[0]
 
 
 def test_the_job_card_is_one_size_and_centred(served) -> None:

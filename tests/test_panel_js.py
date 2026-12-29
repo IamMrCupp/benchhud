@@ -357,3 +357,50 @@ def test_a_refusal_is_forgotten_once_the_feed_is_turned_away_too(page) -> None:
     assert len(did["fetches"]) == 2
     assert len(did["reloads"]) == 1
     assert did["stored"] == {RELOADED_FOR: "new"}
+
+
+# --- the job card's own script (#648) ----------------------------------------
+
+JOB_HARNESS = """
+const vm = require("vm");
+const { script, jobs } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const els = {};
+const el = (id) => (els[id] ??= {
+  textContent: "",
+  classes: new Set(),
+  classList: {
+    add: (c) => el(id).classes.add(c),
+    toggle: (c, on) => (on ? el(id).classes.add(c) : el(id).classes.delete(c)),
+  },
+});
+let show;
+vm.runInNewContext(script, {
+  document: { getElementById: el },
+  location: { search: "" },
+  URLSearchParams,
+  subscribe: (topic, render) => { show = render; },
+});
+console.log(JSON.stringify(jobs.map((job) => {
+  show({ job });
+  const { fault, card } = els;
+  return [fault.textContent, fault.classes.has("hidden"), card.classes.has("has-fault")];
+})));
+"""
+
+
+def test_the_job_card_shows_the_fault_line_and_drops_it_with_the_job(node) -> None:
+    html = files("benchhud.resources").joinpath("web", "job.html").read_text("utf-8")
+    script = html.rsplit("<script>", 1)[1].split("</script>", 1)[0]
+    job = {"id": 1, "device": "PreSonus", "status": "open"}
+    # The last has no fault key at all.
+    jobs = [{**job, "fault": "Won't power up"}, {**job, "fault": ""}, job]
+    done = subprocess.run(
+        [node, "-e", JOB_HARNESS],
+        input=json.dumps({"script": script, "jobs": jobs}),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [["Won't power up", False, True]] + [["", True, False]] * 2
