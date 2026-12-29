@@ -58,7 +58,7 @@ class FakeMinipro:
             return 0
         if "-D" in argv:
             if self.chip_id != "0xEF4017":
-                on_line(f"Chip ID mismatch: expected 0xEF4017, got {self.chip_id or '0x0000'}")
+                on_line(f"Chip ID mismatch: expected 0xEF4017, got {self.chip_id or '0xFFFFFF'}")
                 return 1
             on_line("Chip ID: 0xEF4017  OK")
             return 0
@@ -97,11 +97,23 @@ def test_chip_info_gives_the_size() -> None:
 
 def test_no_answer_points_pin_1_at_the_t48s_usb_end() -> None:
     # The T48's case outline puts pin 1 at the USB end (#643); the lever end
-    # is the T76's. An empty T48 reads 0xFFFFFF, an empty T76 0x0000.
+    # is the T76's. An empty T48 reads 0xFFFFFF.
     for got in ("0x0000", "0xFFFFFF"):
         text = minipro.IdCheck(ok=False, expected="0xEF4017", got=got).describe("X")
         assert "No chip answered" in text
         assert "USB end on a T48" in text and "lever" not in text
+
+
+def test_no_answer_is_all_zeros_or_all_fs_at_any_width() -> None:
+    for got in ("0x0000", "0x00FF", "0xFFFF", "0xFFFFFF", "0xFFFFFFFF", "0x0000FFFF"):
+        assert minipro._no_answer(got), got
+    for got in ("0xEF4017", "0x0F", "0xFFF", "0x00F0", "0xFF00", None):
+        assert not minipro._no_answer(got), got
+
+
+def test_the_other_mismatch_wording_parses_too() -> None:
+    found = minipro._MISMATCH.search("Invalid Chip ID: expected 0xEF4017, got 0xFFFFFF (W25Q64)")
+    assert found is not None and found.group(2) == "0xFFFFFF"
 
 
 def test_id_check_three_ways() -> None:
