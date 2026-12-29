@@ -142,4 +142,28 @@ if (scenario.refit) {
   hooks.resize();
   out.refit.afterResize = el.style.transform;
 }
+if (scenario.fitWithPlot) {
+  // A case whose height is the graph's plus `rest`, as the real one's is.
+  const f = scenario.fitWithPlot;
+  const plot = element();
+  Object.defineProperty(plot, "clientHeight", { get: () => parseFloat(plot.style.height) || f.plot });
+  const el = element({
+    getBoundingClientRect() { return { width: f.width, height: f.rest + plot.clientHeight }; },
+  });
+  out.fitWithPlot = f.sources.map(([w, h]) => {
+    sandbox.window.innerWidth = w;
+    sandbox.window.innerHeight = h;
+    const scale = vm.runInContext("fitToSource", sandbox)(el, plot);
+    return { scale, plot: plot.clientHeight };
+  });
+}
+if (scenario.readings) {
+  const parts = { ".room": element({ offsetWidth: scenario.readings.room }), ".lit": element(), ".ghost": element() };
+  const el = element({ parts });
+  out.readings = scenario.readings.widths.map((width) => {
+    parts[".lit"].offsetWidth = width;
+    vm.runInContext("fitReading", sandbox)(el);
+    return [parts[".lit"].style.transform, parts[".ghost"].style.transform];
+  });
+}
 process.stdout.write(JSON.stringify(out));

@@ -203,3 +203,47 @@ def test_the_case_is_fitted_again_once_the_font_loads_and_on_resize(run) -> None
     assert did["first"] == f"scale({384 / 352:.3f})"
     assert did["afterFont"] == f"scale({384 / 383:.3f})"
     assert did["afterResize"] == f"scale({784 / 383:.3f})"
+
+
+def test_the_graph_gives_up_height_so_the_case_fills_a_short_source(run) -> None:
+    """#652: natural shape 384 x 294 with a 96 px graph, in three sources."""
+    tall, short, tiny = run(
+        fitWithPlot={
+            "width": 384,
+            "rest": 198,
+            "plot": 96,
+            "sources": [[400, 360], [443, 296], [443, 116]],
+        }
+    )["fitWithPlot"]
+    assert tall == {"scale": 1, "plot": 96}  # room to spare: untouched
+    assert short["scale"] == pytest.approx(427 / 384)  # the full width...
+    assert (198 + short["plot"]) * short["scale"] == pytest.approx(280, abs=0.1)  # ...and height
+    assert tiny["plot"] == 48  # squeezed no further, so the case scales down
+    assert tiny["scale"] == pytest.approx(100 / (198 + 48))
+
+
+def test_the_graph_gets_its_height_back_in_a_taller_source(run) -> None:
+    did = run(
+        fitWithPlot={
+            "width": 384,
+            "rest": 198,
+            "plot": 96,
+            "sources": [[443, 296], [400, 360]],
+        }
+    )["fitWithPlot"]
+    assert did[0]["plot"] < 96
+    assert did[1]["plot"] == 96
+
+
+def test_a_reading_wider_than_its_room_is_drawn_smaller(run) -> None:
+    """The case holds still (#652): the digits shrink, unlit segments with them."""
+    did = run(readings={"room": 200, "widths": [250, 200, 60]})["readings"]
+    assert did == [["scale(0.800)"] * 2, ["", ""], ["", ""]]
+
+
+def test_no_glyph_or_reading_can_size_the_dmm_line() -> None:
+    """The 7-segment face has no plus sign, and the fallback's line is taller (#652)."""
+    css = files("benchhud.resources").joinpath("web", "panel.css").read_text("utf-8")
+    assert "line-height: 1.1;" in css.split("\n.digits {", 1)[1].split("}", 1)[0]
+    laid_over = css.split(".dmm .digits .ghost,\n.dmm .digits .lit {", 1)[1].split("}", 1)[0]
+    assert "position: absolute;" in laid_over

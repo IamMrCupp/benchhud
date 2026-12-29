@@ -118,6 +118,9 @@ body.layout-compact {
   justify-items: end;
   font-family: var(--lcd);
   font-weight: bold;
+  /* A set height, not `normal`: the 7-segment face has no `+`, and the fallback
+     font's taller line would make the whole case taller (#652). */
+  line-height: 1.1;
 }
 
 .digits > span {
@@ -144,8 +147,9 @@ body.layout-compact {
    in, so the case keeps one shape as the mode and reading change (CONT and oL,
    CURR:DC and -0.00123 alike) and a page filling its source doesn't grow and
    shrink with them (#615). The room is held by hidden copies of the widest
-   real strings in the same grid cell, so it's right in any font. A reading
-   with an exponent (capacitance, 1.234e-06) is wider still and widens it. */
+   real strings in the same grid cell, so it's right in any font. The reading
+   itself is laid over its room and takes none of its own: one that's wider
+   still (1.234e-06, -0.00123V) is drawn smaller, by fitReading (#652). */
 .dmm .mode {
   flex: 1;
   display: inline-grid;
@@ -166,7 +170,17 @@ body.layout-compact {
 }
 
 .dmm .digits {
+  position: relative;
   font-size: 34px;
+}
+
+.dmm .digits .ghost,
+.dmm .digits .lit {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform-origin: right center;
+  white-space: nowrap;
 }
 
 .dmm .unit {
