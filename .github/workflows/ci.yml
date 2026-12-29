@@ -34,6 +34,16 @@ on:
 permissions:
   contents: read
 
+env:
+  # Every installer is built with this Briefcase, pinned the way the runner
+  # images are: a new Briefcase can change the installed app from the inside,
+  # and the in-app update leans on that layout (0.4.8 already moved
+  # sys.executable once, #632). Bump it on purpose, in a PR of its own: the
+  # `update where` checks in macos-app and msi-verify go red if the updater
+  # can't find the new layout. scripts/build_deb.sh and docs/PACKAGING.md use
+  # the same version; tests/test_briefcase_pin.py keeps them in step.
+  BRIEFCASE_VERSION: "0.4.8"
+
 concurrency:
   # The workflow name keeps a release build (called from release-please) and the
   # normal build of the same push to main from cancelling each other.
@@ -118,9 +128,9 @@ jobs:
       # and we are already inside the target container, so it builds in place.
       - name: Build the .deb
         run: |
-          uvx briefcase create  linux system --no-input
-          uvx briefcase build   linux system --no-input
-          uvx briefcase package linux system --adhoc-sign --no-input
+          uvx briefcase@${{ env.BRIEFCASE_VERSION }} create  linux system --no-input
+          uvx briefcase@${{ env.BRIEFCASE_VERSION }} build   linux system --no-input
+          uvx briefcase@${{ env.BRIEFCASE_VERSION }} package linux system --adhoc-sign --no-input
 
       - uses: actions/upload-artifact@v4
         with:
@@ -277,7 +287,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install Briefcase
-        run: python -m pip install briefcase
+        run: python -m pip install "briefcase==${{ env.BRIEFCASE_VERSION }}"
 
       - name: Build the MSI
         run: |
@@ -357,7 +367,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install Briefcase
-        run: python -m pip install briefcase
+        run: python -m pip install "briefcase==${{ env.BRIEFCASE_VERSION }}"
 
       - name: Build the app
         run: |
