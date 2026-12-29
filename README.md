@@ -16,7 +16,7 @@ glows — on the scope image, with the rest of the board left alone.*
 
 > **Status: running on the reference bench.** Scope capture, the thermal
 > overlay with real temperatures, OWON control, and virtual-camera output into
-> the stream all run there on Ubuntu, and macOS virtual-camera output is
+> Castwright all run there on Ubuntu, and macOS virtual-camera output is
 > verified on real hardware too. Still off-hardware: the Windows build — its
 > terminal panel and its virtual camera both pass on CI's Windows runner, where
 > a DirectShow reader gets the HUD's picture back byte for byte, but no Windows
@@ -71,8 +71,9 @@ glows — on the scope image, with the rest of the board left alone.*
 - **Tool launcher** — opens the bench tools you already use (OpenBoardView,
   minipro-gui, burnwright, Castwright Booth, whatever's in your config) straight
   from the HUD.
-- **Virtual camera out** — the composite is written to a v4l2loopback device, so
-  OBS treats it as a normal camera source.
+- **Virtual camera out** — the composite goes out as a camera Castwright or OBS
+  can read: a v4l2loopback node on Linux, OBS's camera extension on macOS,
+  softcam on Windows (see *Platforms*).
 - **OBS browser sources** — the meter, the power graph, the job card and a
   now-playing banner (the track playing on the bench, artwork and all), each
   served as its own transparent page on localhost, so every panel is a separate
@@ -148,10 +149,11 @@ up — benchhud doesn't ship chip data, so this is the sample set the tests use.
 
 ## How it works
 
-One process owns the cameras and builds the composite; OBS gets the output, never
-the raw devices. That's deliberate — **a UVC camera allows one reader at a time**,
-so benchhud is the sole reader of both the scope and thermal cams, and OBS pulls
-the composited virtual cam. If OBS "can't open" a camera, that's why.
+One process owns the cameras and builds the composite; the streaming app
+(Castwright or OBS) gets the output, never the raw devices. That's deliberate —
+**a UVC camera allows one reader at a time**, so benchhud is the sole reader of
+both the scope and thermal cams, and the streaming app pulls the composited
+virtual cam. If it "can't open" a camera, that's why.
 
 The pipeline is the obvious one — capture → register → analyze → composite →
 output — with each camera on its own thread feeding a latest-frame buffer, so a
