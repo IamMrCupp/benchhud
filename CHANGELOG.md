@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.42.2](https://github.com/IamMrCupp/benchhud/compare/v0.42.1...v0.42.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **flash:** pin 1 goes at the T48's USB end, not the lever — follow the case outline ([9451398](https://github.com/IamMrCupp/benchhud/commit/9451398c946e7a7be39dcc795cac29b12e1573be))
+* **flash:** treat all-0 or all-F IDs at any width as no answer, parse both mismatch wordings, empty T48 reads 0xFFFFFF ([318bf1d](https://github.com/IamMrCupp/benchhud/commit/318bf1de039a5314168c7c0650d19b1019d83e20))
+
+
+### Documentation
+
+* answer review — every output backend in the README bullet, video_nr=10, which runs sign and attach the .dmg ([bad5e84](https://github.com/IamMrCupp/benchhud/commit/bad5e8486e5986e9b2bca59c298a82d058d47c9f))
+* bring README, setup docs, PACKAGING and the example config up to v0.42.1 ([9a1242c](https://github.com/IamMrCupp/benchhud/commit/9a1242cb670816334cf904e9410f3fbf0d60e519))
+
 ## [0.42.1](https://github.com/IamMrCupp/benchhud/compare/v0.42.0...v0.42.1) (2026-12-28)
 
 
