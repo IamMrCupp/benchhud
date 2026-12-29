@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from benchhud.boards.library import BoardFile, BoardLibrary
+from benchhud.browser_sources.control import FIELD_LIMITS
 from benchhud.jobs.capture import CaptureContext, capture_to_job
 from benchhud.jobs.report import export_report
 from benchhud.jobs.store import Job, JobStatus, JobStore
@@ -178,6 +179,13 @@ class JobsPanel(Panel):
         self.customer_edit = QLineEdit()
         self.symptoms_edit = QPlainTextEdit()
         self.symptoms_edit.setMaximumHeight(60)
+        # Goes on air, so the label and the tooltip both say so (#648).
+        self.fault_edit = QLineEdit()
+        self.fault_edit.setMaxLength(FIELD_LIMITS["fault"])
+        self.fault_edit.setPlaceholderText("What's wrong, in a few words")
+        self.fault_edit.setToolTip(
+            "Shown on the stream's job card. Leave out names and anything private."
+        )
         self.status_combo = QComboBox()
         self.status_combo.addItems([s.value for s in JobStatus])
         self.status_combo.setMinimumContentsLength(8)
@@ -199,6 +207,7 @@ class JobsPanel(Panel):
         form.addRow("Serial", self.serial_edit)
         form.addRow("Customer", self.customer_edit)
         form.addRow("Symptoms", self.symptoms_edit)
+        form.addRow("On stream", self.fault_edit)
         form.addRow("Status", self.status_combo)
         # The buttons span the panel: under the field column they set the
         # panel's minimum width past a narrow dock's (#230).
@@ -359,6 +368,7 @@ class JobsPanel(Panel):
             serial=self.serial_edit.text().strip(),
             customer=self.customer_edit.text().strip(),
             symptoms=self.symptoms_edit.toPlainText().strip(),
+            fault=self.fault_edit.text().strip(),
             status=self.status_combo.currentText(),
         )
         self.refresh_jobs()
@@ -578,7 +588,7 @@ class JobsPanel(Panel):
             self.cancel_note_edit()
         job = self._store.get_job(job_id) if job_id is not None else None
         if job is None:
-            for edit in (self.device_edit, self.serial_edit, self.customer_edit):
+            for edit in (self.device_edit, self.serial_edit, self.customer_edit, self.fault_edit):
                 edit.clear()
             self.symptoms_edit.clear()
             self.notes_list.clear()
@@ -590,6 +600,7 @@ class JobsPanel(Panel):
         self.serial_edit.setText(job.serial)
         self.customer_edit.setText(job.customer)
         self.symptoms_edit.setPlainText(job.symptoms)
+        self.fault_edit.setText(job.fault)
         self.status_combo.setCurrentText(job.status)
         self.refresh_notes()
         self._update_history(job)

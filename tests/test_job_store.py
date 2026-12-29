@@ -162,6 +162,8 @@ def test_migrates_older_database(tmp_path) -> None:
         assert [j.device for j in migrated.list_jobs()] == ["legacy"]
         note = migrated.list_notes(1)[0]
         assert note.text == "old note"
+        assert migrated.get_job(1).fault == ""  # so is this one
+        assert migrated.update_job(1, fault="no power").fault == "no power"
         assert note.attachment is None  # column added by the migration
         migrated.add_note(1, "new note", attachment="/tmp/x.png")
         assert migrated.list_notes(1)[1].attachment == "/tmp/x.png"

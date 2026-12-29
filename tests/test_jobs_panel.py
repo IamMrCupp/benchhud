@@ -54,7 +54,9 @@ def test_create_ignores_empty_device(qtbot, store) -> None:
 
 
 def test_selecting_a_job_loads_detail(qtbot, store) -> None:
-    job = store.create_job("board", serial="SN1", customer="Acme", symptoms="no power")
+    job = store.create_job(
+        "board", serial="SN1", customer="Acme", symptoms="no power", fault="dead"
+    )
     panel = JobsPanel(store)
     qtbot.addWidget(panel)
     panel.select_job(job.id)
@@ -63,6 +65,7 @@ def test_selecting_a_job_loads_detail(qtbot, store) -> None:
     assert panel.serial_edit.text() == "SN1"
     assert panel.customer_edit.text() == "Acme"
     assert panel.symptoms_edit.toPlainText() == "no power"
+    assert panel.fault_edit.text() == "dead"
     assert panel.status_combo.currentText() == JobStatus.OPEN
 
 
@@ -74,12 +77,14 @@ def test_save_writes_detail_back(qtbot, store) -> None:
 
     panel.serial_edit.setText("SN-42")
     panel.symptoms_edit.setPlainText("shorted rail")
+    panel.fault_edit.setText("  won't power up ")
     panel.status_combo.setCurrentText(JobStatus.IN_PROGRESS)
     panel.save_current()
 
     saved = store.get_job(job.id)
     assert saved.serial == "SN-42"
     assert saved.symptoms == "shorted rail"
+    assert saved.fault == "won't power up"
     assert saved.status == JobStatus.IN_PROGRESS
 
 

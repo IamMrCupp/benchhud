@@ -22,7 +22,8 @@ optional and layered on top — see [INTAKE.md](INTAKE.md).
 | `device` | The board or unit — the one required field. |
 | `serial` | Serial number, when the board has a legible one. |
 | `customer` | Who it belongs to. **PII — never composited to the stream.** |
-| `symptoms` | What it does wrong, as reported. |
+| `symptoms` | What it does wrong, as reported. Stays off stream. |
+| `fault` | What's wrong, in a few words, written for the stream. **Goes on air** on the job card. |
 | `status` | One of the five below. |
 | `external_ref` | The ticket reference, when the job came from intake. |
 | `board_id` | The board's part number (e.g. `820-00239`). Not PII. Resolves against the local board library — see [BOARDS.md](BOARDS.md). |
@@ -44,7 +45,8 @@ The dock has three parts, top to bottom:
 **Import…** to pull a ticket from intake (see [INTAKE.md](INTAKE.md)). The list
 below shows jobs newest first.
 
-**Detail form** — device, serial, customer, symptoms, status, board id. **Save**
+**Detail form** — device, serial, customer, symptoms, on stream (the
+`fault` line), status. **Save**
 writes changes and bumps the timestamp. **Export report…** writes a
 customer-facing Markdown report. Below the form, the **board row** resolves the
 job's `board_id` against your local library and offers **Open board** when it's
@@ -171,6 +173,7 @@ saves, plus the board number, which the form doesn't have:
 | `--serial` | `serial` | 128 |
 | `--customer` | `customer` | 200 |
 | `--symptoms` | `symptoms` | 4000 |
+| `--fault` (goes on stream) | `fault` | 120 |
 | `--status` | `status` | one of the five |
 
 So the board number read off the silkscreen goes in with the job, or after it:
@@ -208,7 +211,7 @@ another site's `Origin` or a `Host` that isn't loopback is refused before the
 token is even looked at.
 
 **What comes back** is what the job card gets: `id`, `device`, `board_id`,
-`status`, `external_ref`, plus which job is selected. Never `customer`, `serial`
+`status`, `external_ref`, `fault`, plus which job is selected. Never `customer`, `serial`
 or `symptoms` — the terminal you typed it in might be on stream too. That holds
 for the ones you just wrote: `--customer` goes in and doesn't come back, from
 `set`, from `list`, or in an error. What you typed is still on your screen and in
@@ -245,5 +248,5 @@ simple: **`customer` is PII and never reaches the composite.** It shows in the
 Jobs dock and the ticket picker — neither of which is a composited surface — and
 it appears in exported reports, which are for the customer anyway.
 
-`device`, `serial`, `symptoms`, and `board_id` carry no personal data and are
-safe anywhere.
+`device`, `board_id` and `fault` go on the job card. `serial` and `symptoms` don't:
+a serial identifies an owner, and symptoms can carry what the customer said.

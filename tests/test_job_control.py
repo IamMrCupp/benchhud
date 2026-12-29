@@ -230,6 +230,21 @@ def test_set_changes_only_the_fields_named(served) -> None:
     assert bench.jobs[0] == replace(before, board_id="820-01700", status="waiting")
 
 
+def test_the_fault_line_is_set_shown_back_and_cleared(served) -> None:
+    """It's written for the stream, so unlike symptoms it comes back (#648)."""
+    _, server, control, _ = served
+    for fault in ("Won't power up", ""):
+        status, data = _request(
+            server,
+            "POST",
+            "/control/jobs/set",
+            token=control.token,
+            body={"id": 1, "fault": fault},
+        )
+        assert status == 200
+        assert json.loads(data)["job"]["fault"] == fault
+
+
 def test_set_can_clear_a_field(served) -> None:
     bench, server, control, _ = served
     ok = _request(

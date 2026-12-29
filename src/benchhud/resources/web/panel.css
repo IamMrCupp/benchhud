@@ -328,6 +328,24 @@ body.page-job {
   color: var(--cell-bg);
 }
 
+/* What's wrong (#648): two lines at most, then an ellipsis. The card is taller
+   with one, and still fits the 400 x 200 source. */
+.job.has-fault {
+  height: auto;
+  min-height: 96px;
+}
+
+.job .fault {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 1.25;
+}
+
 .job .status {
   display: inline-block;
   margin-top: 6px;

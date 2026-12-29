@@ -41,6 +41,7 @@ FIELD_LIMITS: dict[str, int] = {
     "serial": 128,
     "customer": 200,
     "symptoms": 4000,
+    "fault": 120,  # two lines on the job card, which cuts what doesn't fit
     "status": 32,
 }
 

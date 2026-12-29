@@ -7,6 +7,7 @@ no help from an SSH session, a script or a Stream Deck button::
     benchhud job new MacBook Pro A1708 --board-id 820-00840
     benchhud job select 12
     benchhud job set 12 --status waiting
+    benchhud job set 12 --fault "Won't power up"
 
 These talk to the benchhud that's already running, over its loopback server, so
 the Jobs dock and the on-stream job card follow at once. Nothing here opens
@@ -122,7 +123,10 @@ def _field_flags(*, device: bool) -> argparse.ArgumentParser:
     flags.add_argument("--board-id", help="the board's part number, e.g. 820-00239")
     flags.add_argument("--serial", help="serial number")
     flags.add_argument("--customer", help="who it belongs to (never shown back, or on stream)")
-    flags.add_argument("--symptoms", help="what it does wrong")
+    flags.add_argument("--symptoms", help="what it does wrong (never shown back, or on stream)")
+    flags.add_argument(
+        "--fault", help="what's wrong, in a few words; the job card shows this ON STREAM"
+    )
     flags.add_argument("--status", choices=STATUSES, help="one of: " + ", ".join(STATUSES))
     return flags
 

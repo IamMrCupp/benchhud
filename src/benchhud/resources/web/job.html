@@ -11,6 +11,7 @@
 <div class="job live hidden" id="card">
   <div class="title" id="title"></div>
   <div class="detail" id="detail"></div>
+  <div class="fault hidden" id="fault"></div>
   <div class="status" id="status"></div>
   <!-- What's drawing all this (#494). ?credit=0 on the page's address hides it. -->
   <div class="credit" id="credit">benchhud</div>
@@ -30,6 +31,11 @@ subscribe("job", (data) => {
   document.getElementById("title").textContent = job.device || `Job #${job.id}`;
   const detail = [job.board_id, job.external_ref].filter(Boolean).join(" · ");
   document.getElementById("detail").textContent = detail;
+  // What's wrong, written for the stream (#648). The card grows only for this.
+  const fault = document.getElementById("fault");
+  fault.textContent = job.fault || "";
+  fault.classList.toggle("hidden", !job.fault);
+  card.classList.toggle("has-fault", Boolean(job.fault));
   document.getElementById("status").textContent = String(job.status).replace(/_/g, " ");
 });
 </script>
