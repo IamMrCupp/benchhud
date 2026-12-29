@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.43.0](https://github.com/IamMrCupp/benchhud/compare/v0.42.2...v0.43.0) (2026-12-29)
+
+
+### Features
+
+* **jobs:** a short fault line on the stream's job card ([db31561](https://github.com/IamMrCupp/benchhud/commit/db3156195688252950b129a09fa8ea059b2417ff))
+
+
+### Bug Fixes
+
+* **jobs:** keep a long fault line whole on save, and say restart when the running app is older ([4acd629](https://github.com/IamMrCupp/benchhud/commit/4acd62983f1955b2b86f7eeff658ced1ed42c8e4))
+
 ## [0.42.2](https://github.com/IamMrCupp/benchhud/compare/v0.42.1...v0.42.2) (2026-12-29)
 
 
