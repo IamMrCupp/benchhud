@@ -50,8 +50,8 @@ jobs:
   # Last, so the link never leads to a release with no installers on it. Its
   # own job, so a problem at Discord can't touch the release, and "Re-run
   # failed jobs" announces it without building anything again. Only releases
-  # with new features: there's one for every fix, and the channel doesn't need
-  # them all.
+  # with new features or a breaking change: there's one for every fix, and the
+  # channel doesn't need them all.
   announce:
     name: Announce on Discord
     needs: [release-please, assets]
@@ -59,17 +59,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
     steps:
       - uses: actions/checkout@v5
       - name: Announce the release
         if: github.event_name == 'push'
         env:
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
         run: scripts/release/announce-discord.sh post "$TAG" --features-only
       - name: Check the webhook without posting (manual run)
         if: github.event_name == 'workflow_dispatch'
+        env:
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
         run: scripts/release/announce-discord.sh check

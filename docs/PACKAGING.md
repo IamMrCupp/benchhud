@@ -344,8 +344,8 @@ start the workflow the release still stands and the daily check catches up.
 
 **Discord.** The last job in `release-please.yml` posts a release to the
 Discord `#releases` channel once its installers are attached — only a release
-with a **Features** section, since every fix ships one too. The post is the
-version, the feature lines, a count of everything else and the link. It skips
+with new features or a breaking change, since every fix ships one too. The post
+is the version, those lines, a count of everything else and the link. It skips
 drafts and pre-releases and can't ping anyone. It needs the
 `DISCORD_RELEASES_WEBHOOK` repo secret, the webhook's address; without it the
 job says so and passes, which is where forks land. Anyone with the address can
