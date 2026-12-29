@@ -203,3 +203,77 @@ def test_the_case_is_fitted_again_once_the_font_loads_and_on_resize(run) -> None
     assert did["first"] == f"scale({384 / 352:.3f})"
     assert did["afterFont"] == f"scale({384 / 383:.3f})"
     assert did["afterResize"] == f"scale({784 / 383:.3f})"
+
+
+def test_the_graph_gives_up_height_so_the_case_fills_a_short_source(run) -> None:
+    """#652: natural shape 384 x 294 with a 96 px graph, in three sources."""
+    tall, short, tiny = run(
+        fitWithPlot={
+            "width": 384,
+            "rest": 198,
+            "plot": 96,
+            "sources": [[400, 360], [443, 296], [443, 116]],
+        }
+    )["fitWithPlot"]
+    assert tall == {"scale": 1, "plot": 96}  # room to spare: untouched
+    assert short["scale"] == pytest.approx(427 / 384)  # the full width...
+    assert (198 + short["plot"]) * short["scale"] == pytest.approx(280, abs=0.1)  # ...and height
+    assert tiny["plot"] == 32  # squeezed no further, so the case scales down
+    assert tiny["scale"] == pytest.approx(100 / (198 + 32))
+
+
+def test_the_graph_gets_its_height_back_in_a_taller_source(run) -> None:
+    did = run(
+        fitWithPlot={
+            "width": 384,
+            "rest": 198,
+            "plot": 96,
+            "sources": [[443, 296], [400, 360]],
+        }
+    )["fitWithPlot"]
+    assert did[0]["plot"] < 96
+    assert did[1]["plot"] == 96
+
+
+def test_a_reading_wider_than_its_room_is_drawn_smaller(run) -> None:
+    """The case holds still (#652): the digits shrink, unlit segments with them."""
+    did = run(readings={"room": 200, "widths": [250, 200, 60]})["readings"]
+    assert did == [["scale(0.800)"] * 2, ["", ""], ["", ""]]
+
+
+def test_no_glyph_or_reading_can_size_the_dmm_line() -> None:
+    """The 7-segment face has no plus sign, and the fallback's line is taller (#652)."""
+    css = files("benchhud.resources").joinpath("web", "panel.css").read_text("utf-8")
+    assert "line-height: 1.1;" in css.split("\n.digits {", 1)[1].split("}", 1)[0]
+    laid_over = css.split(".dmm .digits .ghost,\n.dmm .digits .lit {", 1)[1].split("}", 1)[0]
+    assert "position: absolute;" in laid_over
+
+
+def test_a_one_colour_theme_fills_the_same_source(run) -> None:
+    """Its legend line takes 18 px more, and there's still graph enough to give up."""
+    [did] = run(fitWithPlot={"width": 384, "rest": 216, "plot": 96, "sources": [[443, 296]]})[
+        "fitWithPlot"
+    ]
+    assert did["scale"] == pytest.approx(427 / 384)
+
+
+def test_a_resize_refits_the_graph_and_draws_it_again(run) -> None:
+    """With no new message to redraw it, the old bitmap would be stretched."""
+    fit = {"width": 384, "rest": 198, "plot": 96, "graph": _graph("graphite")}
+    shorter = run(fitWithPlot={**fit, "sources": [[400, 360]], "resized": [443, 296]})["resized"]
+    assert shorter["plot"] < 96
+    assert shorter["bitmap"] == shorter["expected"]
+    taller = run(fitWithPlot={**fit, "sources": [[443, 296]], "resized": [400, 360]})["resized"]
+    assert taller["plot"] == taller["bitmap"] == 96
+
+
+def test_the_meter_fits_its_reading_as_it_draws_it(run) -> None:
+    readout = dict.fromkeys(("voltage", "current", "power", "max_current"), "0.00")
+    readout |= {"dmm_mode": "VOLT:DC", "dmm_value": "-0.00123V", "dmm_unit": ""}
+    did = run(meter={"room": 200, "lit": 250, "readout": readout})
+    assert did["meter"] == "scale(0.800)"
+
+
+def test_the_instrument_page_fits_its_graph_before_drawing_it() -> None:
+    page = files("benchhud.resources").joinpath("web", "instrument.html").read_text("utf-8")
+    assert 0 < page.index("fitToSource(CASE, canvas);") < page.index("drawGraph(canvas,")

@@ -44,6 +44,11 @@ fills the width when the source is at least as tall as the case's shape needs
 wide, the width of a card in a 400-wide source beside it. A source smaller than
 the case shows all of it, smaller, rather than cutting it off.
 
+`/panel/instrument` has some give: in a source too short for its shape, the graph
+gets shorter — down to a third of its height — so the case still fills the width.
+Shorter than that and the whole case scales down. So it can match something beside
+it, both ways: a 443 × 296 source gives a compact instrument 427 × 280.
+
 Natural sizes, at 1×, with the readouts in a strip / in 2 × 2 (see below). The
 labels use the machine's own sans-serif, so the compact width varies with it:
 about 399 with Helvetica, about 406 with DejaVu Sans.
@@ -58,9 +63,10 @@ The one-colour themes add a legend line to the instrument, about 18 px taller.
 
 The DMM line holds room for the meter's widest mode (`CURR:DC`) and a
 full-resolution reading (`-88.8888`), so the case keeps its shape as the mode and
-reading change. A longer reading is wider still: one with an exponent
-(capacitance always has one, say `1.234e-06`) or nine characters
-(`-0.000123`). The case widens and scales down a little to fit.
+reading change. A longer reading — one with an exponent (capacitance always has
+one, say `1.234e-06`), its unit attached (`-0.00123V`) or nine characters
+(`-0.000123`) — is drawn a little
+smaller to fit that room. The case never moves.
 
 ## How it looks
 

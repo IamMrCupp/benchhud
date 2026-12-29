@@ -34,13 +34,34 @@ let caseScale = 1;
 
 // The case last fitted, so it can be fitted again without waiting for a message.
 let fitTarget = null;
+let fitPlot = null;
 
-function fitToSource(el) {
+// The graph last drawn, so a refit can draw it again at its new size.
+let lastGraph = null;
+
+// The least a graph is squeezed to, in CSS pixels, before the case scales down:
+// a third of its height, which leaves room for a one-colour theme's legend line.
+const MIN_PLOT = 32;
+
+// `plot` is the graph that may give up height: in a source too short for the
+// case at full width, the graph gets shorter so the case still fills the width
+// (#652). Without one, or past MIN_PLOT, the whole case scales down.
+function fitToSource(el, plot = null) {
   fitTarget = el;
+  fitPlot = plot;
   el.style.transform = "";
   caseScale = 1;
-  const box = el.getBoundingClientRect();
+  if (plot) plot.style.height = "";
+  let box = el.getBoundingClientRect();
   if (!box.width || !box.height) return 1;
+  if (plot && window.innerWidth > SOURCE_MARGIN) {
+    const room = (window.innerHeight - SOURCE_MARGIN) * box.width / (window.innerWidth - SOURCE_MARGIN);
+    const natural = plot.clientHeight;
+    if (box.height > room && natural > MIN_PLOT) {
+      plot.style.height = `${Math.max(MIN_PLOT, natural - (box.height - room)).toFixed(2)}px`;
+      box = el.getBoundingClientRect();
+    }
+  }
   const scale = Math.min(
     (window.innerWidth - SOURCE_MARGIN) / box.width,
     (window.innerHeight - SOURCE_MARGIN) / box.height,
@@ -59,7 +80,12 @@ function fitToSource(el) {
 // message (#615). `document.fonts.ready` can resolve before the load has even
 // started, so this asks for the face itself.
 function refit() {
-  if (fitTarget) fitToSource(fitTarget);
+  if (!fitTarget) return;
+  const reading = fitTarget.querySelector("[data-dmm-value]");
+  if (reading) fitReading(reading);
+  fitToSource(fitTarget, fitPlot);
+  // The graph may have a new height, and its old bitmap would be stretched to it.
+  if (lastGraph) drawGraph(lastGraph.canvas, lastGraph.data);
 }
 
 if (typeof window.addEventListener === "function") window.addEventListener("resize", refit);
@@ -80,6 +106,17 @@ function setDigits(el, value) {
   el.querySelector(".ghost").textContent = shown === PLACEHOLDER ? "" : ghostOf(shown);
 }
 
+// Draw a reading wider than its room smaller, so the case never changes size
+// with it (#652). offsetWidth is the laid-out width, whatever the transform.
+function fitReading(el) {
+  const room = el.querySelector(".room").offsetWidth;
+  const lit = el.querySelector(".lit");
+  const wide = lit.offsetWidth;
+  const transform = room > 0 && wide > room ? `scale(${(room / wide).toFixed(3)})` : "";
+  lit.style.transform = transform;
+  el.querySelector(".ghost").style.transform = transform;
+}
+
 // "DMM" and the meter's mode, or just "DMM" when it reports none (no reading,
 // or an error). Matches dmm_label in benchhud.overlay.instrument.
 function dmmLabel(mode) {
@@ -90,7 +127,9 @@ function dmmLabel(mode) {
 function renderMeter(root, data) {
   const r = data ? data.readout : null;
   root.querySelector("[data-dmm-mode]").textContent = dmmLabel(r ? r.dmm_mode : "");
-  setDigits(root.querySelector("[data-dmm-value]"), r ? r.dmm_value : PLACEHOLDER);
+  const reading = root.querySelector("[data-dmm-value]");
+  setDigits(reading, r ? r.dmm_value : PLACEHOLDER);
+  fitReading(reading);
   root.querySelector("[data-dmm-unit]").textContent = r ? r.dmm_unit : "";
   for (const q of QUANTITIES) {
     setDigits(root.querySelector(`[data-q="${q}"]`), r ? r[q] : PLACEHOLDER);
@@ -126,6 +165,7 @@ function cssVar(name, fallback) {
 // The trend: grid, the known-good curve (#263), then V, A, W. Each line is
 // already normalised (x, y in 0..1, its own vertical range).
 function drawGraph(canvas, data) {
+  lastGraph = { canvas, data };
   const ratio = (window.devicePixelRatio || 1) * Math.max(1, caseScale);
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = Math.round(w * ratio);

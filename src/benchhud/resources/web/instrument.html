@@ -37,8 +37,9 @@ subscribe("instrument", (data) => {
   if (data) applyTheme(data.theme);
   renderMeter(unit, data ? data.meter : null);
   renderLegend(legend, data ? data.graph : null, true);
+  // Fitted first: the graph may be made shorter to fit the source (#652).
+  fitToSource(CASE, canvas);
   drawGraph(canvas, data ? data.graph : null);
-  fitToSource(CASE);
 });
 </script>
 </body>
