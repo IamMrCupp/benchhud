@@ -87,6 +87,8 @@ class PanelManager:
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(panel)
         dock.setWidget(scroll)
+        # Qt says so when the dock's tab comes to the front or it opens.
+        dock.visibilityChanged.connect(panel.dock_visibility_changed)
         # The wheel scrolls the dock rather than the controls it passes over (#320).
         install_wheel_guard(scroll)
 
