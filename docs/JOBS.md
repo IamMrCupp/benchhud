@@ -81,7 +81,7 @@ height, and writes it as a PNG attached to a new note. The note text summarizes
 the readings:
 
 ```
-12.05 V · 0.42 A · 5.1 W · DMM[VDC] 3.31 · max 84.2°C
+12.05 V · 0.42 A · 5.1 W · DMM[VOLT:DC] 3.31 · max 84.2°C
 ```
 
 Any part may be missing. No thermal cam means a scope-only image; no instrument
