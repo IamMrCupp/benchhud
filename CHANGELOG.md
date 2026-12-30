@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.43.2](https://github.com/IamMrCupp/benchhud/compare/v0.43.1...v0.43.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **dmm:** read the meter's number when the unit comes attached ([2e1d50f](https://github.com/IamMrCupp/benchhud/commit/2e1d50f9074d923a3e2c8c009bfa453ef5c06306))
+* **dmm:** read the meter's number when the unit comes attached ([#653](https://github.com/IamMrCupp/benchhud/issues/653)) ([13f200a](https://github.com/IamMrCupp/benchhud/commit/13f200a2858376ee4c018e7e2f6d2c7e60960f50))
+
 ## [0.43.1](https://github.com/IamMrCupp/benchhud/compare/v0.43.0...v0.43.1) (2026-12-29)
 
 
