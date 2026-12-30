@@ -13,6 +13,7 @@ from benchhud.instruments.owon_spm8104 import (
     SetpointNotAppliedError,
     from_serial_port,
     parse_dmm_config,
+    parse_reading,
 )
 
 
@@ -69,6 +70,50 @@ def test_parse_dmm_config_handles_short_and_empty() -> None:
     assert partial.mode == "VDC"
     assert partial.value == 1.5
     assert partial.ranging == ""
+
+
+def test_a_reading_with_its_unit_attached_is_a_number() -> None:
+    """The SPM8104 sends the unit with the number (#653): open leads in VOLT:DC."""
+    reading = parse_dmm_config("VOLT:DC,-0.0003V,Auto,")
+    assert reading.mode == "VOLT:DC"
+    assert reading.value == pytest.approx(-0.0003)
+    assert reading.unit == "V"
+    assert reading.status is None
+    assert reading.ranging == "Auto"
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "unit"),
+    [
+        ("3.301", 3.301, ""),
+        ("-0.0003V", -0.0003, "V"),
+        ("12.3mV", 0.0123, "V"),
+        ("12.3 mV", 0.0123, "V"),
+        ("0.412V", 0.412, "V"),
+        ("4.7kΩ", 4700.0, "Ω"),
+        ("4.7K\u2126", 4700.0, "Ω"),
+        ("1.2MOHM", 1.2e6, "Ω"),
+        ("220ohm", 220.0, "Ω"),
+        ("150mA", 0.15, "A"),
+        ("10uF", 1e-5, "F"),
+        ("47nF", 4.7e-8, "F"),
+        ("50.00Hz", 50.0, "Hz"),
+        ("1.5kHz", 1500.0, "Hz"),
+        ("+1.0E-3V", 0.001, "V"),
+        ("25.4°C", 25.4, "°C"),
+    ],
+)
+def test_readings_scale_to_base_units(text, value, unit) -> None:
+    assert parse_reading(text) == (pytest.approx(value), unit)
+
+
+@pytest.mark.parametrize("text", ["OL", "-OL", "", "----", "1.5k", "V", "3.3VV", "nan", "inf"])
+def test_anything_but_a_number_stays_a_status(text) -> None:
+    assert parse_reading(text) is None
+    reading = parse_dmm_config(f"RES,{text},Manual,")
+    assert reading.value is None
+    assert reading.unit == ""
+    assert reading.status == (text or None)
 
 
 # --- control commands (#164) ---------------------------------------------

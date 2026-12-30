@@ -33,11 +33,18 @@ from benchhud.shell.power_chart import PowerChart
 
 _PLACEHOLDER = "—"
 
-# Best-effort DMM unit from the OWON mode token (blank when unknown).
+# Best-effort DMM unit from the OWON mode token, for readings that come
+# without one (blank when unknown). The SPM8104 reports ``VOLT:DC`` and
+# ``DIOD`` (#283); the short forms are kept for older meters.
 _DMM_UNITS = {
     "CONT": "Ω",
     "RES": "Ω",
     "OHM": "Ω",
+    "VOLT:DC": "V",
+    "VOLT:AC": "V",
+    "CURR:DC": "A",
+    "CURR:AC": "A",
+    "DIOD": "V",
     "VDC": "V",
     "VAC": "V",
     "ADC": "A",
@@ -200,7 +207,7 @@ class PowerPanel(Panel):
             self._dmm_value.setText(f"{dmm.value:g}")
         else:
             self._dmm_value.setText(dmm.status or _PLACEHOLDER)
-        self._dmm_unit.setText(_DMM_UNITS.get(dmm.mode.upper(), ""))
+        self._dmm_unit.setText(dmm.unit or _DMM_UNITS.get(dmm.mode.upper(), ""))
 
     @property
     def last_snapshot(self) -> TelemetrySnapshot | None:

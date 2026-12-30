@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from benchhud.instruments.owon_spm8104 import DmmReading
+from benchhud.instruments.owon_spm8104 import DmmReading, parse_dmm_config
 from benchhud.instruments.telemetry import TelemetrySnapshot
 from benchhud.shell.main_window import MainWindow
 from benchhud.shell.panels.power import PowerPanel
@@ -56,6 +56,24 @@ def test_dmm_header_shows_numeric_reading_with_unit(qtbot) -> None:
     panel.update_from_snapshot(TelemetrySnapshot(dmm=_dmm("VDC", value=20.14)))
     assert "20.14" in panel.dmm_text
     assert panel.dmm_unit_text == "V"
+
+
+def test_dmm_header_shows_the_spm8104s_own_reading(qtbot) -> None:
+    """What the meter really sends (#653): the mode as VOLT:DC, the unit attached."""
+    panel = PowerPanel()
+    qtbot.addWidget(panel)
+    panel.update_from_snapshot(TelemetrySnapshot(dmm=parse_dmm_config("VOLT:DC,-0.0003V,Auto,")))
+    assert panel.dmm_text == "-0.0003"
+    assert panel.dmm_unit_text == "V"
+
+
+def test_dmm_header_takes_the_unit_from_the_mode_when_the_reading_has_none(qtbot) -> None:
+    panel = PowerPanel()
+    qtbot.addWidget(panel)
+    panel.update_from_snapshot(TelemetrySnapshot(dmm=_dmm("DIOD", value=0.412)))
+    assert panel.dmm_unit_text == "V"
+    panel.update_from_snapshot(TelemetrySnapshot(dmm=_dmm("CURR:DC", value=0.15)))
+    assert panel.dmm_unit_text == "A"
 
 
 def test_dmm_header_shows_status_token(qtbot) -> None:
