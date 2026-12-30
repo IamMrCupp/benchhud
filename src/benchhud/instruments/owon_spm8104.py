@@ -21,6 +21,7 @@ that silently does nothing looks identical to a working one from here.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 from benchhud.instruments.serial_port import LineInstrument, SerialPort
@@ -83,8 +84,10 @@ DEFAULT_LIMITS = InstrumentLimits(max_voltage=5.5, max_current=1.0)
 class DmmReading:
     """A parsed ``CONFigure:ALL?`` response.
 
-    ``value`` is the numeric reading when the DMM is in a measurement mode;
-    otherwise it is ``None`` and ``status`` holds the token (e.g. ``"OL"``).
+    ``value`` is the numeric reading when the DMM is in a measurement mode, in
+    base units (a ``12.3mV`` reading is ``0.0123``); otherwise it is ``None``
+    and ``status`` holds the token (e.g. ``"OL"``). ``unit`` is the base unit
+    the meter sent with the number (``"V"``, ``"Ω"``), blank when it sent none.
     """
 
     mode: str
@@ -92,23 +95,79 @@ class DmmReading:
     status: str | None
     ranging: str
     raw: str
+    unit: str = ""
+
+
+#: SI prefixes the meter may put in front of a unit.
+_PREFIXES = {
+    "p": 1e-12,
+    "n": 1e-9,
+    "u": 1e-6,
+    "µ": 1e-6,
+    "μ": 1e-6,
+    "m": 1e-3,
+    "k": 1e3,
+    "K": 1e3,
+    "M": 1e6,
+    "G": 1e9,
+}
+
+#: Units as the meter may spell them, mapped to how the HUD shows them.
+_UNITS = {
+    "V": "V",
+    "A": "A",
+    "Ω": "Ω",
+    "\u2126": "Ω",
+    "OHM": "Ω",
+    "F": "F",
+    "HZ": "Hz",
+    "°C": "°C",
+    "C": "°C",
+    "°F": "°F",
+}
+
+#: A number, then an optional prefix and unit: ``-0.0003V``, ``12.3 mV``, ``4.7kΩ``.
+#: The prefix only counts in front of a unit, so a bare number is never scaled.
+_READING = re.compile(
+    r"^(?P<number>[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*"
+    r"(?:(?P<prefix>[pnuµμmkKMG])?(?P<unit>V|A|Ω|\u2126|OHM|Ohm|ohm|F|Hz|HZ|°C|C|°F))?$"
+)
+
+
+def parse_reading(text: str) -> tuple[float, str] | None:
+    """The value (in base units) and unit of a DMM reading, or ``None`` if it
+    isn't a number (``OL`` and friends).
+
+    The SPM8104 sends the unit attached (#653): ``VOLT:DC`` with open leads
+    reads ``-0.0003V``.
+    """
+    match = _READING.match(text.strip())
+    if match is None:
+        return None
+    value = float(match["number"])
+    unit = match["unit"]
+    if unit is None:
+        return value, ""
+    if match["prefix"]:
+        value *= _PREFIXES[match["prefix"]]
+    return value, _UNITS[unit.upper()]
 
 
 def parse_dmm_config(response: str) -> DmmReading:
-    """Parse a ``CONFigure:ALL?`` response like ``"CONT,OL,Manual,"``."""
+    """Parse a ``CONFigure:ALL?`` response like ``"CONT,OL,Manual,"`` or
+    ``"VOLT:DC,-0.0003V,Auto,"``."""
     fields = [f.strip() for f in response.split(",")]
     mode = fields[0] if len(fields) > 0 else ""
     reading = fields[1] if len(fields) > 1 else ""
     ranging = fields[2] if len(fields) > 2 else ""
 
-    value: float | None = None
-    status: str | None = None
-    try:
-        value = float(reading)
-    except ValueError:
-        status = reading or None
-
-    return DmmReading(mode=mode, value=value, status=status, ranging=ranging, raw=response)
+    parsed = parse_reading(reading)
+    if parsed is None:
+        return DmmReading(
+            mode=mode, value=None, status=reading or None, ranging=ranging, raw=response
+        )
+    value, unit = parsed
+    return DmmReading(mode=mode, value=value, status=None, ranging=ranging, raw=response, unit=unit)
 
 
 class OwonSpm8104:
