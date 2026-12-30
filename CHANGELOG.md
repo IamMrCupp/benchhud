@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.3](https://github.com/IamMrCupp/benchhud/compare/v0.43.2...v0.43.3) (2026-12-30)
+
+
+### Documentation
+
+* **jobs:** show the DMM mode the way the meter reports it ([f8abf56](https://github.com/IamMrCupp/benchhud/commit/f8abf56f381c24df4dd17cdf5e3272d8c6d3e35e))
+
 ## [0.43.2](https://github.com/IamMrCupp/benchhud/compare/v0.43.1...v0.43.2) (2026-12-30)
 
 
