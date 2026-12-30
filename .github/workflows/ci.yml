@@ -88,6 +88,11 @@ jobs:
       - name: Pytest
         run: uv run pytest
 
+      # Announces real releases with features only, pings nobody, never prints
+      # the webhook.
+      - name: Discord announcement
+        run: scripts/release/test-announce-discord.sh
+
   # The bench installs what CI builds, so the .deb is built here rather than on
   # a laptop (#192). It runs *inside* ubuntu:26.04 rather than on the runner
   # image: Briefcase links the package against the build host's Python, so a
