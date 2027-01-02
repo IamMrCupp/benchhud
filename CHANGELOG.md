@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.5](https://github.com/IamMrCupp/benchhud/compare/v0.43.4...v0.43.5) (2027-01-02)
+
+
+### Documentation
+
+* **readings:** the meter settles after a mode change ([1c5548c](https://github.com/IamMrCupp/benchhud/commit/1c5548ceb5a62e70b1aa929ab3cb170d45724337))
+
 ## [0.43.4](https://github.com/IamMrCupp/benchhud/compare/v0.43.3...v0.43.4) (2027-01-02)
 
 
