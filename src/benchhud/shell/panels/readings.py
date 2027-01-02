@@ -184,6 +184,9 @@ class ReadingsPanel(Panel):
             if dmm is None:
                 self._say("No meter reading. Untick From the meter to type one.", error=True)
                 return None
+            if dmm.value is None and dmm.status is None:
+                self._say("The meter is still settling. Try again in a moment.", error=True)
+                return None
             key = mode_from_dmm(dmm.mode) or dmm.mode.lower()
             found = mode(key)
             return key, dmm.value, dmm.status, found.unit if found else ""
