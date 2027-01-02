@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.43.4](https://github.com/IamMrCupp/benchhud/compare/v0.43.3...v0.43.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **dmm:** don't trust the meter's first polls after a mode change ([99dd0be](https://github.com/IamMrCupp/benchhud/commit/99dd0bedaa859dc0f5815c1bf4e7387c2872a044))
+* **dmm:** don't trust the meter's first polls after a mode change ([#653](https://github.com/IamMrCupp/benchhud/issues/653)) ([97fefa6](https://github.com/IamMrCupp/benchhud/commit/97fefa6ff15dabef199ad0d55bd2289801e2d186))
+
 ## [0.43.3](https://github.com/IamMrCupp/benchhud/compare/v0.43.2...v0.43.3) (2026-12-30)
 
 
