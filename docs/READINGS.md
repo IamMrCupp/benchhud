@@ -13,6 +13,11 @@ to ground on each rail, against the same point on a good board. A rail at
 3. Type the test point (`PP3V3_S5`, `C7720`, `TP12`) and press **Enter**. The live
    DMM reading is saved on the job.
 
+Just switched the meter's mode? Give it a second. The first couple of readings after a
+switch are placeholders, and some look like a dead short, so the Meter panel shows `—`
+until they've passed. Press **Enter** too soon and it says *The meter is still
+settling*, and saves nothing.
+
 No meter connected, or a handheld one? Untick **From the meter**, pick the mode
 and type the value. `OL` means open.
 
