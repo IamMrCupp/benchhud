@@ -224,6 +224,16 @@ def test_no_meter_says_so(qtbot, store) -> None:
     assert "No meter reading" in panel.status.text() and store.list_readings(job) == []
 
 
+def test_a_settling_meter_isnt_saved(qtbot, store) -> None:
+    """Just after a mode change the meter has no reading yet (#653): say so, save nothing."""
+    job = store.create_job("x").id
+    panel = _panel(qtbot, store, job)
+    panel.update_meter(dmm("CONT", None))
+    panel.point_edit.setText("TP1")
+    panel.record()
+    assert "still settling" in panel.status.text() and store.list_readings(job) == []
+
+
 def test_without_a_board_number_it_saves_and_says_why_theres_no_comparison(qtbot, store) -> None:
     job = store.create_job("no board").id
     panel = _panel(qtbot, store, job)

@@ -6,6 +6,7 @@ import pytest
 
 from benchhud.instruments.owon_spm8104 import (
     DEFAULT_LIMITS,
+    DMM_SETTLE_POLLS,
     ControlDisabledError,
     DmmReading,
     InstrumentLimitError,
@@ -114,6 +115,60 @@ def test_anything_but_a_number_stays_a_status(text) -> None:
     assert reading.value is None
     assert reading.unit == ""
     assert reading.status == (text or None)
+
+
+# What the bench's SPM8104 really sent, leads open (#653, captured 2027-01-02
+# off its serial port). Four fields; the last is the range.
+_BENCH_SETTLED = [
+    ("VOLT:DC,-0.0003V,AUTO,2V", -0.0003, None, "V"),
+    ("VOLT:AC,+0.4183V,AUTO,2V", 0.4183, None, "V"),
+    ("CURR:DC,+00.000A,Manual,10A", 0.0, None, "A"),
+    ("CURR:AC,+00.000A,Manual,10A", 0.0, None, "A"),
+    ("RES,OL,AUTO,100M Ohm", None, "OL", ""),
+    ("CONT,OL,Manual,", None, "OL", ""),
+    ("DIOD,Open,Manual,", None, "Open", ""),
+    ("CAP,+00.000nF,AUTO,20nF", 0.0, None, "F"),
+]
+
+
+@pytest.mark.parametrize(("reply", "value", "status", "unit"), _BENCH_SETTLED)
+def test_the_bench_meters_own_replies(reply, value, status, unit) -> None:
+    reading = parse_dmm_config(reply + "\n")
+    assert reading.value == (pytest.approx(value) if value is not None else None)
+    assert reading.status == status
+    assert reading.unit == unit
+
+
+def test_a_reading_in_the_wrong_unit_for_its_mode_is_no_reading() -> None:
+    """Just after a switch to RES the meter sent 0 amps for a poll (#653)."""
+    reading = parse_dmm_config("RES,+0.0000A,Manual,2k Ohm")
+    assert reading.value is None
+    assert reading.status is None
+
+
+@pytest.mark.parametrize(("text", "value"), [("+1.234kOhm", 1234.0), ("1.234 k Ohm", 1234.0)])
+def test_resistance_with_a_prefix_however_its_spaced(text, value) -> None:
+    # Not yet seen with a number on the bench; the range field says "2k Ohm".
+    assert parse_reading(text) == (pytest.approx(value), "Ω")
+
+
+def test_the_polls_just_after_a_mode_change_are_not_readings(make_fake_serial) -> None:
+    """After a switch the meter sends placeholders for a poll or two (#653):
+    CONT's +000.00Ohm would read as a dead short."""
+    port = make_fake_serial({"CONFigure:ALL?": "VOLT:DC,-0.0003V,AUTO,2V"})
+    owon = from_serial_port(port)
+    assert owon.read_dmm().value == pytest.approx(-0.0003)  # the first reading counts
+
+    port._responses["CONFigure:ALL?"] = "CONT,+000.00Ohm,Manual,"
+    for _ in range(DMM_SETTLE_POLLS):
+        settling = owon.read_dmm()
+        assert settling.mode == "CONT"
+        assert (settling.value, settling.status) == (None, None)
+
+    port._responses["CONFigure:ALL?"] = "CONT,OL,Manual,"
+    assert owon.read_dmm().status == "OL"
+    port._responses["CONFigure:ALL?"] = "CONT,+000.42Ohm,Manual,"
+    assert owon.read_dmm().value == pytest.approx(0.42)  # the same mode: no settling
 
 
 # --- control commands (#164) ---------------------------------------------

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from benchhud.instruments.serial_port import LineInstrument, SerialPort
 
@@ -130,7 +130,7 @@ _UNITS = {
 #: The prefix only counts in front of a unit, so a bare number is never scaled.
 _READING = re.compile(
     r"^(?P<number>[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*"
-    r"(?:(?P<prefix>[pnuµμmkKMG])?(?P<unit>V|A|Ω|\u2126|OHM|Ohm|ohm|F|Hz|HZ|°C|C|°F))?$"
+    r"(?:(?P<prefix>[pnuµμmkKMG])?\s*(?P<unit>V|A|Ω|\u2126|OHM|Ohm|ohm|F|Hz|HZ|°C|C|°F))?$"
 )
 
 
@@ -167,7 +167,37 @@ def parse_dmm_config(response: str) -> DmmReading:
             mode=mode, value=None, status=reading or None, ranging=ranging, raw=response
         )
     value, unit = parsed
+    expected = DMM_MODE_UNITS.get(mode.upper())
+    if unit and expected and unit != expected:
+        # Not a reading for this mode: just after a switch the SPM8104 sent
+        # RES,+0.0000A for a poll (#653). Neither a value nor a status.
+        return DmmReading(mode=mode, value=None, status=None, ranging=ranging, raw=response)
     return DmmReading(mode=mode, value=value, status=None, ranging=ranging, raw=response, unit=unit)
+
+
+#: The unit each DMM mode reads in. A reading in another unit isn't one.
+DMM_MODE_UNITS = {
+    "VOLT:DC": "V",
+    "VOLT:AC": "V",
+    "CURR:DC": "A",
+    "CURR:AC": "A",
+    "RES": "Ω",
+    "CONT": "Ω",
+    "DIOD": "V",
+    "CAP": "F",
+    "VDC": "V",
+    "VAC": "V",
+    "ADC": "A",
+    "AAC": "A",
+    "OHM": "Ω",
+    "DIODE": "V",
+    "FREQ": "Hz",
+}
+
+#: Polls after a mode change that aren't readings yet. Measured on the bench
+#: (#653): for a poll or two after a switch the meter sends a placeholder, like
+#: ``CONT,+000.00Ohm`` (a dead short, if believed) or ``DIOD,+0.0000V``.
+DMM_SETTLE_POLLS = 2
 
 
 class OwonSpm8104:
@@ -183,6 +213,8 @@ class OwonSpm8104:
         self._inst = instrument
         self._limits = limits
         self._control_enabled = control_enabled
+        self._dmm_mode: str | None = None  # the mode the last reading was in
+        self._settling = 0  # polls still to hide since the mode changed
 
     @property
     def limits(self) -> InstrumentLimits:
@@ -220,8 +252,22 @@ class OwonSpm8104:
         return self._inst.query("*IDN?")
 
     def read_dmm(self) -> DmmReading:
-        """Read the current DMM mode + value via ``CONFigure:ALL?``."""
-        return parse_dmm_config(self._inst.query("CONFigure:ALL?"))
+        """Read the current DMM mode + value via ``CONFigure:ALL?``.
+
+        For :data:`DMM_SETTLE_POLLS` polls after the mode changes, the reading
+        has neither a value nor a status: the meter is still settling (#653).
+        The first reading of all is taken as it comes, since the meter may have
+        sat in that mode for hours.
+        """
+        reading = parse_dmm_config(self._inst.query("CONFigure:ALL?"))
+        mode = reading.mode.upper()
+        if self._dmm_mode is not None and mode != self._dmm_mode:
+            self._settling = DMM_SETTLE_POLLS
+        self._dmm_mode = mode
+        if self._settling > 0:
+            self._settling -= 1
+            return replace(reading, value=None, status=None, unit="")
+        return reading
 
     def measure_voltage(self) -> float:
         """PSU output voltage (``MEAS:VOLT?``), in volts."""
