@@ -35,7 +35,9 @@ Every command here names the Briefcase CI builds with (`BRIEFCASE_VERSION` in
 `.github/workflows/ci.yml`). When that pin moves, the version here moves with
 it. That's the same Briefcase, not the same build: Briefcase bundles the Python
 it runs under, and CI uses 3.13 while `uvx` takes whatever Python it finds. Add
-`--python 3.13` after `uvx` when a local bundle has to match a release.
+`--python 3.13` after `uvx` when a local bundle has to match a release, and
+`-c packaging/briefcase-constraints.txt` to pin Briefcase's own dependencies the
+way CI does (dmgbuild among them, which lays out the `.dmg`).
 
 ```sh
 uvx briefcase@0.4.8 create macOS app    # first time, or after dependency changes

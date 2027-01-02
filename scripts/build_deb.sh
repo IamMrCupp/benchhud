@@ -13,24 +13,26 @@
 #
 # If Docker Desktop has "Use Rosetta for x86_64/amd64 emulation" turned on,
 # Briefcase's own package step may just work, and the fallback never runs.
-# On the bench itself, skip all this: `uvx briefcase@0.4.8 package linux system`.
+# On the bench itself, skip all this: `uvx -c packaging/briefcase-constraints.txt briefcase@0.4.8 package linux system`.
 set -euo pipefail
 
-# The Briefcase CI builds with (BRIEFCASE_VERSION in .github/workflows/ci.yml).
+# The Briefcase CI builds with (BRIEFCASE_VERSION in .github/workflows/ci.yml),
+# with its dependencies pinned as CI pins them (packaging/briefcase-constraints.txt).
 briefcase="briefcase@0.4.8"
 
 tag="${1:-26.04}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+constraints="$root/packaging/briefcase-constraints.txt"
 export DOCKER_DEFAULT_PLATFORM=linux/amd64
 target="ubuntu:$tag"
 
 if [ ! -d build/benchhud/ubuntu ]; then
-    uvx "$briefcase" create linux system --target "$target" --no-input
+    uvx -c "$constraints" "$briefcase" create linux system --target "$target" --no-input
 fi
-uvx "$briefcase" build linux system --target "$target" --no-input --update  # picks up code changes
+uvx -c "$constraints" "$briefcase" build linux system --target "$target" --no-input --update  # picks up code changes
 
-if uvx "$briefcase" package linux system --target "$target" --adhoc-sign --no-input; then
+if uvx -c "$constraints" "$briefcase" package linux system --target "$target" --adhoc-sign --no-input; then
     ls -la dist/*.deb
     exit 0
 fi

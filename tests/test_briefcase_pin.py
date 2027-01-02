@@ -133,20 +133,47 @@ def test_pinned_and_unrelated_forms_pass(line):
     assert not unpinned(line, "0.4.8")
 
 
+CONSTRAINTS = ROOT / "packaging" / "briefcase-constraints.txt"
+WITH_CONSTRAINTS = "-c packaging/briefcase-constraints.txt"
+
+
 @pytest.mark.parametrize(
     ("job_text", "count"),
     [
-        ("uvx briefcase@${{ env.BRIEFCASE_VERSION }} ", 3),  # the .deb job
-        ('pip install "briefcase==${{ env.BRIEFCASE_VERSION }}"', 2),  # msi, macos-app
+        (f"uvx {WITH_CONSTRAINTS} briefcase@${{{{ env.BRIEFCASE_VERSION }}}} ", 3),  # the .deb job
+        (
+            f'pip install {WITH_CONSTRAINTS} "briefcase==${{{{ env.BRIEFCASE_VERSION }}}}"',
+            2,
+        ),  # msi, macos-app
     ],
 )
 def test_ci_builds_every_installer_with_the_pin(job_text, count):
     assert CI.read_text().count(job_text) == count
 
 
+def test_ci_never_installs_briefcase_without_its_constraints():
+    """Briefcase's own dependencies are pinned too (#639): dmgbuild lays out the .dmg."""
+    for n, line in logical_lines(CI.read_text()):
+        if INSTALLER.search(line) and PACKAGE.search(line):
+            assert WITH_CONSTRAINTS in line, f"ci.yml:{n}: {line.strip()}"
+
+
+def test_the_constraints_pin_the_same_briefcase():
+    text = CONSTRAINTS.read_text()
+    assert re.findall(r"(?m)^briefcase==(\S+)$", text) == [pinned_version()]
+    pins = re.findall(r"(?m)^([A-Za-z0-9_.-]+)==", text)
+    assert "dmgbuild" in pins, "the package that lays out the .dmg is the point"
+    assert "pip" not in pins, "each job keeps its Python's own pip, as the releases did"
+
+
 def test_build_deb_uses_the_pin():
     script = (ROOT / "scripts" / "build_deb.sh").read_text()
     assert f'briefcase="briefcase@{pinned_version()}"' in script
-    runs = re.findall(r"uvx\s+(\S+)\s+(?:create|build|package)\b", script)
+    assert 'constraints="$root/packaging/briefcase-constraints.txt"' in script
+    runs = re.findall(r"uvx\s+(.+?)\s+(?:create|build|package)\b", script)
     assert runs, "build_deb.sh no longer runs Briefcase through uvx"
-    assert set(runs) <= {'"$briefcase"', f"briefcase@{pinned_version()}"}
+    # The script's own runs, and the one-liner its header gives for the bench.
+    assert set(runs) <= {
+        '-c "$constraints" "$briefcase"',
+        f"{WITH_CONSTRAINTS} briefcase@{pinned_version()}",
+    }
