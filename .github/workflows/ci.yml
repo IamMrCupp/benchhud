@@ -41,7 +41,9 @@ env:
   # sys.executable once, #632). Bump it on purpose, in a PR of its own: the
   # `update where` checks in macos-app and msi-verify go red if the updater
   # can't find the new layout. scripts/build_deb.sh and docs/PACKAGING.md use
-  # the same version; tests/test_briefcase_pin.py keeps them in step.
+  # the same version; tests/test_briefcase_pin.py keeps them in step. Briefcase's
+  # own dependencies are pinned in packaging/briefcase-constraints.txt (#639):
+  # regenerate it in the same PR as a bump.
   BRIEFCASE_VERSION: "0.4.8"
 
 concurrency:
@@ -133,9 +135,9 @@ jobs:
       # and we are already inside the target container, so it builds in place.
       - name: Build the .deb
         run: |
-          uvx briefcase@${{ env.BRIEFCASE_VERSION }} create  linux system --no-input
-          uvx briefcase@${{ env.BRIEFCASE_VERSION }} build   linux system --no-input
-          uvx briefcase@${{ env.BRIEFCASE_VERSION }} package linux system --adhoc-sign --no-input
+          uvx -c packaging/briefcase-constraints.txt briefcase@${{ env.BRIEFCASE_VERSION }} create  linux system --no-input
+          uvx -c packaging/briefcase-constraints.txt briefcase@${{ env.BRIEFCASE_VERSION }} build   linux system --no-input
+          uvx -c packaging/briefcase-constraints.txt briefcase@${{ env.BRIEFCASE_VERSION }} package linux system --adhoc-sign --no-input
 
       - uses: actions/upload-artifact@v4
         with:
@@ -292,7 +294,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install Briefcase
-        run: python -m pip install "briefcase==${{ env.BRIEFCASE_VERSION }}"
+        run: python -m pip install -c packaging/briefcase-constraints.txt "briefcase==${{ env.BRIEFCASE_VERSION }}"
 
       - name: Build the MSI
         run: |
@@ -372,7 +374,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install Briefcase
-        run: python -m pip install "briefcase==${{ env.BRIEFCASE_VERSION }}"
+        run: python -m pip install -c packaging/briefcase-constraints.txt "briefcase==${{ env.BRIEFCASE_VERSION }}"
 
       - name: Build the app
         run: |
